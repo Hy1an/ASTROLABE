@@ -4,13 +4,13 @@
 
 **OKX 现货量化交易、确定性风控运维与受控 AI 旁路参考系统**
 
+[![CI](https://github.com/Hy1an/ASTROLABE/actions/workflows/ci.yml/badge.svg)](https://github.com/Hy1an/ASTROLABE/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](#快速开始)
 [![Engine](https://img.shields.io/badge/Engine-Freqtrade%20Dry--Run-00A67E)](#系统架构与部署拓扑)
 [![Strategy](https://img.shields.io/badge/Strategy-v4.9%20Frozen-blue)](#策略基线与研究证否结论)
 [![Deploy](https://img.shields.io/badge/Deploy-Single--Node%20First-orange)](#部署规模对比)
 [![WebUI](https://img.shields.io/badge/WebUI-Stdlib%20%7C%20Zero--CDN-6E56CF)](#1-30-秒本地体验-webui-看板无需-docker--linux--交易所密钥)
-[![Audit](https://img.shields.io/badge/Arch%20Audit-Strict%20Pass-brightgreen)](#测试与架构审计)
 
 [系统架构](#系统架构与部署拓扑) ·
 [核心特性](#核心特性) ·
@@ -247,6 +247,7 @@ python3 deploy/tools/arch_audit.py --strict
 │   └── sync.py          # 清单一致性与同步校验脚本
 ├── webui/               # 零外部依赖 ASTROLABE 只读量化看板（Mock / Live 双模）
 ├── research/            # 槽位置换检验等独立量化研究脚本
+├── .github/workflows/   # GitHub Actions CI 自动门禁（同步校验 / 架构审计 / 单元测试）
 ├── LICENSE              # MIT 开源许可证
 └── README.md
 ```
