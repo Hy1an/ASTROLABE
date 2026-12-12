@@ -48,70 +48,30 @@
 
 系统遵循 **「交易内核与 AI 彻底隔离 · 单机即可闭环 · 多机按需横向解耦」** 的纵深防御架构：
 
+<div align="center">
+  <img src="assets/architecture.png" alt="ASTROLABE 系统架构与纵深隔离拓扑" width="100%" />
+</div>
+
+<details>
+<summary>查看 Mermaid 文本拓扑源码</summary>
+
 ```mermaid
-flowchart LR
-    classDef core fill:#0f172a,stroke:#38bdf8,stroke-width:2px,color:#f8fafc
-    classDef ops fill:#064e3b,stroke:#34d399,stroke-width:2px,color:#ecfdf5
-    classDef web fill:#1e1b4b,stroke:#818cf8,stroke-width:2px,color:#eef2ff
-    classDef ai fill:#3b0764,stroke:#c084fc,stroke-width:2px,color:#faf5ff
-    classDef ext fill:#1f2937,stroke:#94a3b8,stroke-width:1.5px,color:#f1f5f9
-    classDef opt fill:#27272a,stroke:#fbbf24,stroke-width:1.5px,stroke-dasharray:5 5,color:#fef3c7
-
-    OKX(["OKX 公开行情<br/>4H K线 / 盘口数据"]):::ext
-
-    subgraph Single["Primary 主节点 · 单台 Linux 主机即可独立闭环（179 条清单）"]
-        direction TB
-        subgraph L1["① 交易内核与数据层"]
-            direction LR
-            MKT["Market Collector<br/>4H 增量采集 · 数据审计"]:::core
-            ENG["Freqtrade Engine (dry-run)<br/>127.0.0.1:8899 · 策略 v4.9<br/>25 对现货 · 4 槽 · vol_target"]:::core
-            MKT -->|"Feather 同步"| ENG
-        end
-        subgraph L2["② 确定性运维与风控链 (systemd)"]
-            direction LR
-            OPS["周期调度链<br/>cycle (12步) · daily (15步)<br/>backup (6h) · 12 项 selfcheck"]:::ops
-            GUARD["常驻风控守卫<br/>ft_agent 5m 巡检<br/>KILL 秒级熔断 · 分级告警"]:::ops
-            OPS <--> GUARD
-        end
-        subgraph L3["③ 只读交互与受控 AI 旁路"]
-            direction LR
-            WEB["WebUI 只读看板<br/>server.py (:8765)<br/>auth_gate (:8766) · Zero-CDN"]:::web
-            OPBUS["opbus + opverbs (37 动词)<br/>15 READ · 18 WRITE · 4 L1 永拒"]:::ai
-            AI["Hermes 沙箱 (magpie)<br/>无交易密钥 · 只读挂载<br/>AST 策略闸门"]:::ai
-            AI <-->|"固定 argv · 限流留痕"| OPBUS
-        end
-        ENG <-->|"REST 只读 / 启停"| OPS
-        OPS -->|"reports / sqlite (ro)"| WEB
-        OPS <-->|"受控执行 / 状态回传"| OPBUS
-    end
-
-    subgraph Surfaces["外部访问与通知"]
-        direction TB
-        USER(["浏览器终端<br/>HTTPS + Basic Auth"]):::ext
-        TG(["Telegram Bot<br/>Critical 即时 · 晨报/周报"]):::ext
-    end
-
-    subgraph Optional["可选多机扩展 · 配置环境变量即启用"]
-        direction TB
-        BK["Backup 备机 (--node backup · 17 项)<br/>6h 异地归档 · 双向对称看门狗<br/>夜间唤醒调度"]:::opt
-        WK["Worker 算力机 (--node worker · 14 项)<br/>REP-1 独立 SQLite 对账<br/>REP-2 回测农场 · S1~S4 情报"]:::opt
-        BK -.->|"按需 / 夜间唤醒"| WK
-    end
-
-    OKX -->|"HTTPS 只读"| MKT
-    WEB -->|"127.0.0.1:8766"| USER
-    GUARD -->|"告警分级收敛"| TG
-    AI -.->|"晨报 / 周报"| TG
-    OPS -.->|"OFFSITE_DEST 异地备份 / 对称探测"| BK
-    BK -.->|"主机失联 / 摘要异常直连告警"| TG
-    WK -.->|"受限 SSH 只读拉取 & 回传"| OPS
-
-    style Single fill:transparent,stroke:#38bdf8,stroke-width:1.5px,stroke-dasharray:4 4
-    style Optional fill:transparent,stroke:#fbbf24,stroke-width:1.5px,stroke-dasharray:4 4
-    style L1 fill:transparent,stroke:#334155,stroke-width:1px
-    style L2 fill:transparent,stroke:#334155,stroke-width:1px
-    style L3 fill:transparent,stroke:#334155,stroke-width:1px
+flowchart TB
+    OKX(["OKX 公开行情<br/>4H K线 / 盘口数据"]) --> MKT["Market Collector<br/>4H 增量采集 · 数据审计"]
+    MKT -->|"Feather 同步"| ENG["Freqtrade Engine (dry-run)<br/>127.0.0.1:8899 · 策略 v4.9 · 25对 · 4槽"]
+    ENG <-->|"REST / 启停 / 熔断"| OPS["确定性运维与风控链<br/>cycle (12步) · daily (15步) · backup (6h)<br/>ft_agent 5m巡检 · 12项 selfcheck · KILL"]
+    OPS -->|"只读快照 / SQLite"| WEB["WebUI 只读看板<br/>server.py (:8765) + auth_gate (:8766)"]
+    WEB --> USER(["Web 浏览器终端 (Basic Auth)"])
+    OPS -->|"告警分级收敛"| TG(["Telegram 通知面"])
+    OPS <-->|"受控执行 / 状态回传"| OPBUS["opbus + opverbs (37 动词)<br/>15 READ · 18 WRITE · 4 L1 永拒"]
+    OPBUS <-->|"固定 argv · 无密钥"| AI["Hermes 沙箱 (magpie) + AST 闸门"]
+    OPS -.->|"OFFSITE_DEST 异地备份 / 对称探测"| BK["Backup 备机 (--node backup · 17项)"]
+    BK -.->|"主机失联直连告警"| TG
+    BK -.->|"按需 / 夜间唤醒"| WK["Worker 算力节点 (--node worker · 14项)<br/>REP-1 独立对账 · REP-2 回测农场 · S1~S4 情报"]
+    WK -.->|"受限 SSH 拉取 & 回传"| OPS
 ```
+
+</details>
 
 ### 纵深隔离设计
 
@@ -300,6 +260,7 @@ python3 deploy/tools/arch_audit.py --strict
 │   └── sync.py          # 清单一致性与同步校验脚本
 ├── webui/               # 零外部依赖 ASTROLABE 只读量化看板（Mock / Live 双模）
 ├── research/            # 槽位置换检验等独立量化研究脚本
+├── assets/              # 系统架构全景图等静态展示资源
 ├── .github/workflows/   # GitHub Actions CI 自动门禁（同步校验 / 架构审计 / 单元测试）
 ├── LICENSE              # MIT 开源许可证
 └── README.md
