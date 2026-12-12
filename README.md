@@ -39,7 +39,7 @@
 | **交易内核** | Freqtrade Dry-Run + 冻结策略 `v4.9` | OKX 25 对现货、4 槽并发、`vol_target` 波动率定仓、三层硬刹车（单日上限 / 峰值回撤 / 月度熔断）、fail-closed 记账 |
 | **确定性运维链** | systemd 定时器 + 65 顶层脚本（含 `ops/lib/` 共 73 文件） | 每小时链 [`cycle.sh`](deploy/ops/cycle.sh)（12 步）、每日链 [`daily_chain.sh`](deploy/ops/daily_chain.sh)（15 步）、每 6h [`backup_chain.sh`](deploy/ops/backup_chain.sh)、12 项 [`selfcheck.py`](deploy/ops/selfcheck.py)、5 分钟常驻 [`ft_agent.py`](deploy/ops/ft_agent.py) |
 | **Zero-CDN WebUI** | 纯 Python 标准库后端 + 单页暗黑看板 | 零外部 pip/CDN 依赖，内置 **Mock 确定性仿真 / Live 实盘直连**双模，支持收益曲线、日历热力图、止损标尺、信号漏斗诊断与 Basic Auth 网关 |
-| **受控 AI 总线** | `Hermes` 沙箱 + `opbus` / `opverbs` | 容器无交易密钥、无宿主机 Shell；动作收敛为 **37 个固定 argv 动词**（15 `READ` / 18 `WRITE` / 4 永拒 `L1`），配合 AST 策略闸门 [`strategy_gate.py`](deploy/ops/strategy_gate.py) |
+| **受控 AI 总线** | **任意 AI Agent 沙箱** + `opbus` / `opverbs` | 不绑定特定 Agent 或模型网关；容器无交易密钥与宿主 Shell，动作收敛为 **37 个固定 argv 动词**（15 `READ` / 18 `WRITE` / 4 永拒 `L1`）与 AST 闸门 [`strategy_gate.py`](deploy/ops/strategy_gate.py) |
 | **防漂移部署** | 单一清单真源 + 原子校验落盘 | [`manifest.json`](deploy/manifest.json)（210 条部署映射 / 62 条 `canonical` 核验基线）+ [`apply_manifest.py`](deploy/tools/apply_manifest.py) + [`arch_audit.py`](deploy/tools/arch_audit.py) |
 
 ---
@@ -49,7 +49,7 @@
 系统遵循 **「交易内核与 AI 彻底隔离 · 单机即可闭环 · 多机按需横向解耦」** 的纵深防御架构：
 
 <div align="center">
-  <img src="assets/architecture.png" alt="ASTROLABE 系统架构与纵深隔离拓扑" width="100%" />
+  <img src="assets/architecture_overview.png" alt="ASTROLABE 系统架构与纵深隔离拓扑" width="100%" />
 </div>
 
 <details>
@@ -64,7 +64,7 @@ flowchart TB
     WEB --> USER(["Web 浏览器终端 (Basic Auth)"])
     OPS -->|"告警分级收敛"| TG(["Telegram 通知面"])
     OPS <-->|"受控执行 / 状态回传"| OPBUS["opbus + opverbs (37 动词)<br/>15 READ · 18 WRITE · 4 L1 永拒"]
-    OPBUS <-->|"固定 argv · 无密钥"| AI["Hermes 沙箱 (magpie) + AST 闸门"]
+    OPBUS <-->|"固定 argv · 无密钥"| AI["AI Agent 沙箱（可接任意 Agent）+ AST 闸门"]
     OPS -.->|"OFFSITE_DEST 异地备份 / 对称探测"| BK["Backup 备机 (--node backup · 17项)"]
     BK -.->|"主机失联直连告警"| TG
     BK -.->|"按需 / 夜间唤醒"| WK["Worker 算力节点 (--node worker · 14项)<br/>REP-1 独立对账 · REP-2 回测农场 · S1~S4 情报"]
@@ -179,7 +179,7 @@ webui\start.bat
 
 ### `opbus` 三档权限矩阵（共 37 个固定 argv 动词）
 
-AI 容器（`magpie` / Hermes）无交易密钥、无宿主机 Shell，所有动作必须经 [`opverbs.py`](deploy/ops/opverbs.py) 校验标量参数并审计留痕（`hermes_decisions.jsonl`）：
+**AI Agent 沙箱不限制具体 Agent 框架或网关**（可接入 Claude / Codex / OpenCode / 自定义 OpenAI-Compatible Agent，仓库另提供 [`deploy/hermes/`](deploy/hermes/) 作为参考接入实现）。沙箱内无交易密钥、无宿主机 Shell，所有主机侧动作必须经 [`opverbs.py`](deploy/ops/opverbs.py) 校验标量参数并审计留痕（`hermes_decisions.jsonl`）：
 
 | 权限级别 | 数量 | 约束机制 | 典型能力与边界 |
 |---|---:|---|---|
@@ -253,7 +253,7 @@ python3 deploy/tools/arch_audit.py --strict
 │   ├── tools/           # 原子部署 apply_manifest.py、架构审计 arch_audit.py 等
 │   ├── market/          # OKX 公开 K 线增量采集器 collector.py
 │   ├── runtime/         # 备份、异地推送与数据审计脚本
-│   ├── hermes/          # Hermes Agent 配置、SOUL 规范、定时提示词与问答技能
+│   ├── hermes/          # AI Agent 接入参考实现（SOUL 规范、提示词与问答技能，可按需替换为任意 Agent）
 │   ├── backup/ & intel/ # 可选多机扩展：备机看门狗调度与本地 LLM 情报流水线
 │   ├── tests/           # 13 个自动化单测模块与统一入口 run_tests.sh
 │   ├── manifest.json    # 210 条声明式部署清单（62 条 canonical 核验基线）

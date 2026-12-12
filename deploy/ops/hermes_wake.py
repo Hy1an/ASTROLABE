@@ -36,7 +36,7 @@ LOG = os.path.join(REPORTS, "hermes_wake_log.jsonl")
 LOCK = os.path.join(REPORTS, ".hermes_wake.lock")
 RATE = os.path.join(REPORTS, ".hermes_wake_rate.json")
 
-HERMES = "/root/.local/bin/hermes"
+HERMES = os.environ.get("FT_AGENT_BIN", "/root/.local/bin/hermes")
 EXCLUDE = {"digest", "selftest", "opbus-ok", "heartbeat", "weekly"}
 DEDUPE_SEC = 900
 MAX_PER_HOUR = 4
