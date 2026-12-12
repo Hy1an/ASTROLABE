@@ -126,12 +126,14 @@ function renderKPIs(s, liveOpen) {
     if (gPrivacyMode) {
       pnlEl.textContent = '•••• U';
     } else {
+      const hasVal = pnlEl.dataset.hasVal === '1';
       const prevPnl = parseFloat(pnlEl.textContent.replace('+', '').replace(' U', '')) || 0;
-      if (Math.abs(prevPnl - pnl) > 0.0001) {
+      if (hasVal && Math.abs(prevPnl - pnl) > 0.0001) {
         animateValue('kpi-total-pnl', prevPnl, pnl);
       } else {
         pnlEl.textContent = (pnl >= 0 ? '+' : '') + parseFloat(pnl).toFixed(4) + ' U';
       }
+      pnlEl.dataset.hasVal = '1';
     }
   }
 
@@ -213,10 +215,18 @@ function renderBalance(status) {
     pEl.textContent = gPrivacyMode ? '•••• USDT' : (pnl >= 0 ? '+' : '') + parseFloat(pnl).toFixed(4) + ' USDT';
 
     const used = balUsed || 0;
-    const limit = parseFloat(status?.risk?.total_exposure_limit) || ((parseFloat(status?.freeze?.stake_amount) || 4.0) * (parseInt(status?.freeze?.max_open_trades, 10) || 4)) || 16.0;
+    const singleStake = parseFloat(status?.risk?.single_stake_limit) || parseFloat(status?.freeze?.stake_amount) || 4.0;
+    const maxOpen = parseInt(status?.risk?.max_open_trades || status?.freeze?.max_open_trades, 10) || 4;
+    const limit = parseFloat(status?.risk?.total_exposure_limit) || (singleStake * maxOpen) || 16.0;
+    const fmtLimit = limit >= 100 ? limit.toFixed(0) : limit.toFixed(1).replace(/\.0$/, '');
+    const fmtStake = singleStake >= 10 ? singleStake.toFixed(0) : singleStake.toFixed(1);
+    const limitLabelEl = document.getElementById('used-limit-label');
+    if (limitLabelEl) limitLabelEl.textContent = `资金使用率 (上限 ${fmtLimit} USDT)`;
+    const stakeBadgeEl = document.getElementById('open-stake-badge');
+    if (stakeBadgeEl) stakeBadgeEl.textContent = `单仓 ${fmtStake} USDT`;
     const rawUsedPct = (used / limit) * 100;
     const usedPct = Math.max(0, Math.min(100, isNaN(rawUsedPct) ? 0 : rawUsedPct)).toFixed(1);
-    document.getElementById('used-pct-label').textContent = `${usedPct}% (${gPrivacyMode ? '•••• / •••• U' : used.toFixed(2) + ' / ' + limit.toFixed(1) + ' U'})`;
+    document.getElementById('used-pct-label').textContent = `${usedPct}% (${gPrivacyMode ? '•••• / •••• U' : used.toFixed(2) + ' / ' + fmtLimit + ' U'})`;
     const bar = document.getElementById('used-pct-bar');
     bar.style.width = usedPct + '%';
     bar.className = 'm3-progress-fill ' + (usedPct > 80 ? 'fill-red' : usedPct > 50 ? 'fill-yellow' : '');

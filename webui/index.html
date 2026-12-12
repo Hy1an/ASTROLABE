@@ -48,8 +48,8 @@
     </button>
 
     <div class="m3-segmented-group">
-      <button class="m3-segmented-btn active" onclick="setDays(7,this)">7天</button>
-      <button class="m3-segmented-btn" onclick="setDays(30,this)">30天</button>
+      <button class="m3-segmented-btn" onclick="setDays(7,this)">7天</button>
+      <button class="m3-segmented-btn active" onclick="setDays(30,this)">30天</button>
       <button class="m3-segmented-btn" onclick="setDays(90,this)">90天</button>
       <button class="m3-segmented-btn" onclick="setDays(365,this)">全部</button>
     </div>
@@ -144,7 +144,7 @@
           <span class="material-symbols-outlined" style="font-size:18px;color:var(--google-green)">payments</span>
           <span class="card-title">累计净收益</span>
         </div>
-        <span id="kpi-recent-pnl-label" class="m3-badge badge-gray">近7天</span>
+        <span id="kpi-recent-pnl-label" class="m3-badge badge-gray">近30天</span>
       </div>
       <div id="kpi-total-pnl" class="kpi-num neu">--</div>
       <div class="kpi-meta">
@@ -244,7 +244,7 @@
       <div style="margin-top:14px">
         <div class="m3-progress-wrap" style="margin-bottom:0">
           <div class="m3-progress-labels">
-            <span style="color:var(--text-tertiary)">资金使用率 (上限 16 USDT)</span>
+            <span id="used-limit-label" style="color:var(--text-tertiary)">资金使用率 (上限 -- USDT)</span>
             <span id="used-pct-label" style="font-weight:600">0%</span>
           </div>
           <div class="m3-progress-track">
@@ -345,7 +345,7 @@
         <span class="material-symbols-outlined" style="color:var(--google-blue)">lock_clock</span> 当前在持头寸监控
       </div>
       <div style="display:flex;gap:8px;align-items:center">
-        <span class="m3-badge badge-blue">单仓 4.0 USDT</span>
+        <span class="m3-badge badge-blue" id="open-stake-badge">单仓 -- USDT</span>
         <span class="m3-badge badge-red">硬止损 -3.0%</span>
       </div>
     </div>

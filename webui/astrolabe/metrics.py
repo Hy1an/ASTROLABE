@@ -239,9 +239,9 @@ def get_open_trades_data(mock=False):
                 "open_date": (datetime.now(timezone.utc) - timedelta(hours=6, minutes=24)).strftime("%Y-%m-%d %H:%M:%S"),
                 "open_rate": 214.20,
                 "current_rate": 218.45,
-                "amount": 0.01867,
-                "stake_amount": 4.0,
-                "profit_abs": 0.0793,
+                "amount": 1.867414,
+                "stake_amount": 400.0,
+                "profit_abs": 7.9365,
                 "profit_pct": 1.98,
                 "profit_ratio": 0.0198,
                 "stop_loss": 207.77,
@@ -256,8 +256,8 @@ def get_open_trades_data(mock=False):
                 "pair": "SOL/USDT",
                 "open_date": (datetime.now(timezone.utc) - timedelta(hours=6, minutes=24)).strftime("%Y-%m-%d %H:%M:%S"),
                 "open_rate": 214.20,
-                "amount": 0.01867,
-                "stake_amount": 4.0,
+                "amount": 1.867414,
+                "stake_amount": 400.0,
                 "stop_loss": 207.77,
                 "initial_stop_loss": 207.77
             }]
@@ -285,6 +285,12 @@ def _normalize_audit_dict(raw_audit, frozen_list):
 def build_status_payload(is_mock, live_trades_cnt):
     """组装 /api/status 的完整负载（供 /api/status 与 /api/bundle 复用）。"""
     if is_mock:
+        mock_closed_pnl = round(sum(_trade_pnl(t) for t in mock_data.MOCK_TRADES), 4)
+        starting_balance = 10000.0
+        used_bal = 400.0
+        total_bal = round(starting_balance + mock_closed_pnl, 4)
+        free_bal = round(total_bal - used_bal, 4)
+        profit_ratio = round(mock_closed_pnl / starting_balance, 4)
         engine_cfg = {
             "state": "running",
             "strategy": "EmaBreakout",
@@ -292,21 +298,21 @@ def build_status_payload(is_mock, live_trades_cnt):
             "startup_candle_count": 399,
             "timeframe": "4h",
             "max_open_trades": 4,
-            "stake_amount": 4.0,
+            "stake_amount": 400.0,
             "stake_currency": "USDT",
             "version": "2024.10",
             "system_name": "ASTROLABE"
         }
         balance = {
-            "total": 103.42,
-            "free": 99.42,
-            "used": 4.0,
-            "profit_all_coin": 3.4215,
-            "profit_all_ratio": 0.0342,
-            "starting_balance": 100.0
+            "total": total_bal,
+            "free": free_bal,
+            "used": used_bal,
+            "profit_all_coin": mock_closed_pnl,
+            "profit_all_ratio": profit_ratio,
+            "starting_balance": starting_balance
         }
         ping_res = {"status": "pong"}
-        profit = {"profit_all_coin": 3.4215, "profit_all_ratio": 0.0342}
+        profit = {"profit_all_coin": mock_closed_pnl, "profit_all_ratio": profit_ratio}
     else:
         engine_cfg, ping_res, balance, profit = parallel_map(
             lambda ep: engine_get()(ep),
@@ -358,8 +364,8 @@ def build_status_payload(is_mock, live_trades_cnt):
             "startup_candle_count": 399,
             "timeframe": "4h",
             "pairs": frozen_list,
-            "stake_amount": 4.0,
-            "dry_run_wallet": 100,
+            "stake_amount": 400.0 if is_mock else 4.0,
+            "dry_run_wallet": 10000 if is_mock else 100,
             "max_open_trades": 4,
             "stoploss": -0.03,
             "fee": 0.0015,
@@ -371,6 +377,9 @@ def build_status_payload(is_mock, live_trades_cnt):
         freeze.setdefault("status", "FROZEN")
         if not freeze.get("sha256") and freeze.get("strategy_sha256"):
             freeze["sha256"] = freeze.get("strategy_sha256")
+        if is_mock:
+            freeze["stake_amount"] = 400.0
+            freeze["dry_run_wallet"] = 10000
 
     def _flt(v, default=0.0):
         try:
@@ -379,21 +388,22 @@ def build_status_payload(is_mock, live_trades_cnt):
             return default
 
     if is_mock:
+        exp_ratio = round(used_bal / max(total_bal, 1e-9), 4)
         risk = {
-            "position_ratio": 0.04,
-            "exposure_ratio": 0.04,
+            "position_ratio": exp_ratio,
+            "exposure_ratio": exp_ratio,
             "max_drawdown_limit": 0.10,
             "daily_loss_limit": 0.03,
             "monthly_loss_limit": 0.08,
-            "current_drawdown": 0.0125,
+            "current_drawdown": 0.0039,
             "open_trades_count": 1,
             "max_open_trades": 4,
-            "loss_24h_ratio": 0.0041,
+            "loss_24h_ratio": 0.0021,
             "loss_month_ratio": 0.0,
-            "single_stake_limit": 4.0,
-            "total_exposure_limit": 16.0,
-            "current_equity": 103.42,
-            "used_capital": 4.0,
+            "single_stake_limit": 400.0,
+            "total_exposure_limit": 1600.0,
+            "current_equity": total_bal,
+            "used_capital": used_bal,
         }
     else:
         stake_amt = _flt(freeze.get("stake_amount"), 4.0)

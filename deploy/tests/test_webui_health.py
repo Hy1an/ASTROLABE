@@ -73,6 +73,12 @@ class MissingArtifactTest(unittest.TestCase):
         self.assertEqual(d["p5"]["status"], "PASS")
         self.assertEqual(d["digest"]["status"], "HEALTHY")
         self.assertEqual(d["missing_inputs"], [])
+        self.assertEqual(d["balance"]["starting_balance"], 10000.0)
+        self.assertAlmostEqual(
+            d["balance"]["total"],
+            d["balance"]["free"] + d["balance"]["used"],
+            places=4,
+        )
 
 
 if __name__ == "__main__":

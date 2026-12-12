@@ -75,10 +75,12 @@ function renderRisk(status) {
   const dailyLimit = num(risk.daily_loss_limit, 0.03);
   const ddLimit = num(risk.max_drawdown_limit, 0.10);
 
+  const wallet = num(status?.balance?.starting_balance, num(freeze.dry_run_wallet, 100));
   const posRatio = num(risk.position_ratio, 0);
   const expRatio = num(risk.exposure_ratio, 0);
   const loss24h = num(risk.loss_24h_ratio, 0);
   const curDd = num(risk.current_drawdown, 0);
+  const expMax = wallet > 0 ? Math.max(0.16, totalLimit / wallet) : 0.16;
 
   const riskItems = [
     {
@@ -89,11 +91,11 @@ function renderRisk(status) {
       cls: v => v > 0.8 ? 'red' : v > 0.6 ? 'yellow' : 'green',
     },
     {
-      label: `总风险敞口使用率 (上限 ${totalLimit.toFixed(1)} USDT / 100U)`,
+      label: `总风险敞口使用率 (上限 ${totalLimit >= 100 ? totalLimit.toFixed(0) : totalLimit.toFixed(1)} USDT / ${wallet.toFixed(0)}U)`,
       val: expRatio,
-      max: Math.max(0.16, totalLimit / 100),
+      max: expMax,
       fmt: v => `${(v * 100).toFixed(1)}% (${num(risk.used_capital, 0).toFixed(2)}U)`,
-      cls: v => v > 0.14 ? 'red' : v > 0.10 ? 'yellow' : 'blue',
+      cls: v => v > expMax * 0.85 ? 'red' : v > expMax * 0.62 ? 'yellow' : 'blue',
     },
     {
       label: `24小时亏损熔断警戒 (日亏上限 ${(dailyLimit * 100).toFixed(0)}%)`,

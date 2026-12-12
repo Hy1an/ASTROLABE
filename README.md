@@ -15,7 +15,7 @@
 
 <br/>
 
-<img src="webui/dashboard_preview.png" alt="ASTROLABE WebUI 看板预览" width="92%" />
+<img src="webui/astrolabe_dashboard.png" alt="ASTROLABE WebUI 看板预览" width="92%" />
 
 </div>
 

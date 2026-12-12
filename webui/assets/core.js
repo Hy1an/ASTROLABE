@@ -1,4 +1,4 @@
-let gDays = 7;
+let gDays = 30;
 let gIsMock = (window.__ASTROLABE_DEFAULT_MODE__ === 'live') ? false : true;
 try {
   const savedMode = localStorage.getItem('astrolabe_mode');
