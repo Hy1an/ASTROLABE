@@ -2,103 +2,82 @@
 
 # ASTROLABE（星盘）
 
-**OKX 现货量化交易、确定性风控运维与受控 AI 旁路参考系统**
+**面向 OKX 现货的量化交易内核、确定性风控运维与受控 AI 旁路参考系统**
 
 [![CI](https://github.com/Hy1an/ASTROLABE/actions/workflows/ci.yml/badge.svg)](https://github.com/Hy1an/ASTROLABE/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](#快速开始)
-[![Engine](https://img.shields.io/badge/Engine-Freqtrade%20Dry--Run-00A67E)](#系统架构与部署拓扑)
-[![Strategy](https://img.shields.io/badge/Strategy-v4.9%20Frozen-blue)](#策略基线与研究证否结论)
-[![Deploy](https://img.shields.io/badge/Deploy-Single--Node%20First-orange)](#部署规模对比)
-[![WebUI](https://img.shields.io/badge/WebUI-Stdlib%20%7C%20Zero--CDN-6E56CF)](#1-30-秒本地体验-webui-看板无需-docker--linux--交易所密钥)
+[![Mode](https://img.shields.io/badge/Trading-Dry--Run%20Only-10b981)](#策略基线与研究结论)
 
-[系统架构](#系统架构与部署拓扑) ·
-[核心特性](#核心特性) ·
-[快速开始](#快速开始) ·
-[AI 安全边界](#ai-旁路治理与安全边界) ·
-[策略研究结论](#策略基线与研究证否结论) ·
-[测试与审计](#测试与架构审计) ·
-[目录结构](#目录结构)
+[核心特性](#核心特性) · [系统架构](#系统架构) · [快速开始](#快速开始) · [AI 安全边界](#ai-安全边界) · [研究结论](#策略基线与研究结论) · [测试与审计](#测试与审计)
+
+<br/>
+
+<img src="webui/preview_overview.png" alt="ASTROLABE WebUI 看板预览" width="92%" />
 
 </div>
 
-> [!NOTE]
-> **开源参考实现（Single-Node First）**
-> 本项目是一套面向 OKX 现货的量化交易与工程风控参考系统，已完成配置脱敏与**单机优先**改造：仅需 **1 台 Linux 主机** 即可运行完整交易、风控、看板与 AI 运维闭环，也支持按需扩展至 2~3 台节点。
-
-> [!WARNING]
-> **研究结论与实盘风险声明**
-> 经三口径信号台账、3 折滚动样本外（WFV）与跨年份压力测试（2022 熊市 PF `0.873` / 2024 样本外 PF `1.861` / 2026 年 PF `1.214`，**DSR gap `-0.195` 未通过门禁**），内置策略**并非稳定 Alpha**。本项目默认锁定 `dry_run: true`，核心价值在于**量化工程架构、防漂移部署、多口径测量与 AI 受控运维隔离实践**，**不建议直接投入实盘资金**。
+> [!IMPORTANT]
+> 本项目是一套 **Single-Node First（单机优先）** 的量化工程参考实现，默认锁定 **`dry_run: true`**。  
+> 经过多口径信号台账与 3 折滚动样本外测试（DSR gap `-0.195` 未通过门禁），内置策略**并非稳定 Alpha**——项目核心价值在于**交易风控隔离、确定性运维闭环、防漂移部署与受控 AI 旁路架构**，不构成实盘投资建议。
 
 ---
 
 ## 核心特性
 
-| 模块 | 关键设计 | 工程亮点 |
-|---|---|---|
-| **交易内核** | Freqtrade Dry-Run + 冻结策略 `v4.9` | OKX 25 对现货、4 槽并发、`vol_target` 波动率定仓、三层硬刹车（单日上限 / 峰值回撤 / 月度熔断）、fail-closed 记账 |
-| **确定性运维链** | systemd 定时器 + 65 顶层脚本（含 `ops/lib/` 共 73 文件） | 每小时链 [`cycle.sh`](deploy/ops/cycle.sh)（12 步）、每日链 [`daily_chain.sh`](deploy/ops/daily_chain.sh)（15 步）、每 6h [`backup_chain.sh`](deploy/ops/backup_chain.sh)、12 项 [`selfcheck.py`](deploy/ops/selfcheck.py)、5 分钟常驻 [`ft_agent.py`](deploy/ops/ft_agent.py) |
-| **Zero-CDN WebUI** | 纯 Python 标准库后端 + 单页暗黑看板 | 零外部 pip/CDN 依赖，内置 **Mock 确定性仿真 / Live 实盘直连**双模，支持收益曲线、日历热力图、止损标尺、信号漏斗诊断与 Basic Auth 网关 |
-| **受控 AI 总线** | **任意 AI Agent 沙箱** + `opbus` / `opverbs` | 不绑定特定 Agent 或模型网关；容器无交易密钥与宿主 Shell，动作收敛为 **37 个固定 argv 动词**（15 `READ` / 18 `WRITE` / 4 永拒 `L1`）与 AST 闸门 [`strategy_gate.py`](deploy/ops/strategy_gate.py) |
-| **防漂移部署** | 单一清单真源 + 原子校验落盘 | [`manifest.json`](deploy/manifest.json)（210 条部署映射 / 62 条 `canonical` 核验基线）+ [`apply_manifest.py`](deploy/tools/apply_manifest.py) + [`arch_audit.py`](deploy/tools/arch_audit.py) |
+- **交易内核与硬风控**：基于 Freqtrade Dry-Run（OKX 25 对现货、4 槽并发、`v4.9` 冻结基线），内置 `vol_target` 波动率缩仓与三层 fail-closed 硬刹车（日上限 / 峰值回撤 / 月亏损熔断）。
+- **确定性运维闭环**：通过 `systemd` 串联每小时采集同步（`cycle.sh`）、每日体检与台账（`daily_chain.sh`）、每 6h 加密隔离备份（`backup_chain.sh`）、5 分钟规则巡检（`ft_agent.py`）与秒级熔断（`ft-kill.path`）。
+- **零依赖 WebUI 看板**：纯 Python 标准库后端 + Zero-CDN 本地静态资源，开箱支持 **Mock 确定性仿真** 与 **Live 实盘直连**双模，提供收益曲线、日历热力图、持仓止损标尺与信号诊断。
+- **不限框架的 AI 旁路**：可接入任意 AI Agent / LLM 网关，沙箱内**零交易所密钥、无宿主 Shell**，主机动作严格收敛为 `opverbs` **37 个固定 argv 动词**，策略变体必须通过 AST 静态安检。
+- **声明式防漂移部署**：以 [`manifest.json`](deploy/manifest.json) 为单一真源（210 条部署映射 / 62 条核验基线），配合 [`apply_manifest.py`](deploy/tools/apply_manifest.py) 原子落盘与 [`arch_audit.py`](deploy/tools/arch_audit.py) 架构门禁。
 
 ---
 
-## 系统架构与部署拓扑
+## 系统架构
 
-系统遵循 **「交易内核与 AI 彻底隔离 · 单机即可闭环 · 多机按需横向解耦」** 的纵深防御架构：
+系统采用 **「交易内核与 AI 彻底隔离 · 单机即可闭环 · 多机按需扩展」** 的三层纵深架构（默认 `FT_SINGLE_NODE=1`）：
 
 <div align="center">
   <img src="assets/architecture_overview.png" alt="ASTROLABE 系统架构与纵深隔离拓扑" width="100%" />
 </div>
 
+| 部署规模 | 节点清单 | 适用场景 |
+|---|---|---|
+| **1 台主机（推荐起步）** | `--node primary`（179 项） | 完整交易引擎、行情采集、运维风控链、WebUI 看板与 AI `opbus` 单机闭环 |
+| **2 台主机（异地容灾）** | `primary` + `--node backup`（17 项） | 在单机之上增加每 6h 异地备份存档与双向对称看门狗，防止主力机失联静默 |
+| **3 台主机（算力解耦）** | `primary` + `backup` + `--node worker`（14 项） | 增加独立 SQLite 复算对账（防单机盲区）、按需唤醒异步回测农场与本地情报流水线 |
+
 <details>
-<summary>查看 Mermaid 文本拓扑源码</summary>
+<summary>展开：纵深隔离设计细节 & Mermaid 文本拓扑源码</summary>
+
+| 隔离边界 | 实现机制 |
+|---|---|
+| **公网暴露面** | `server.py` 仅监听 `127.0.0.1:8765`，前置 `auth_gate.py`（`127.0.0.1:8766`，Basic Auth + 429 限流） |
+| **凭证与资源** | 引擎容器 `mem_limit: 1g`，`.env` 设 `600` 且永不进入备份包；AI 沙箱无密钥挂载 |
+| **多机最小授权** | `serve_backup.py` 经受限 SSH `command=` 强制入口 + 路径与 SHA-256 校验 |
 
 ```mermaid
 flowchart TB
-    OKX(["OKX 公开行情<br/>4H K线 / 盘口数据"]) --> MKT["Market Collector<br/>4H 增量采集 · 数据审计"]
-    MKT -->|"Feather 同步"| ENG["Freqtrade Engine (dry-run)<br/>127.0.0.1:8899 · 策略 v4.9 · 25对 · 4槽"]
-    ENG <-->|"REST / 启停 / 熔断"| OPS["确定性运维与风控链<br/>cycle (12步) · daily (15步) · backup (6h)<br/>ft_agent 5m巡检 · 12项 selfcheck · KILL"]
-    OPS -->|"只读快照 / SQLite"| WEB["WebUI 只读看板<br/>server.py (:8765) + auth_gate (:8766)"]
-    WEB --> USER(["Web 浏览器终端 (Basic Auth)"])
+    OKX(["OKX 公开行情"]) --> MKT["Market Collector (4H)"]
+    MKT -->|"Feather 同步"| ENG["Freqtrade Engine (dry-run · v4.9)"]
+    ENG <-->|"REST / 启停 / 熔断"| OPS["确定性运维与风控链 (systemd)"]
+    OPS -->|"只读快照 / SQLite"| WEB["WebUI (:8765 / :8766)"]
+    WEB --> USER(["浏览器终端"])
     OPS -->|"告警分级收敛"| TG(["Telegram 通知面"])
-    OPS <-->|"受控执行 / 状态回传"| OPBUS["opbus + opverbs (37 动词)<br/>15 READ · 18 WRITE · 4 L1 永拒"]
-    OPBUS <-->|"固定 argv · 无密钥"| AI["AI Agent 沙箱（可接任意 Agent）+ AST 闸门"]
-    OPS -.->|"OFFSITE_DEST 异地备份 / 对称探测"| BK["Backup 备机 (--node backup · 17项)"]
-    BK -.->|"主机失联直连告警"| TG
-    BK -.->|"按需 / 夜间唤醒"| WK["Worker 算力节点 (--node worker · 14项)<br/>REP-1 独立对账 · REP-2 回测农场 · S1~S4 情报"]
+    OPS <-->|"受控执行"| OPBUS["opbus + opverbs (37 动词)"]
+    OPBUS <-->|"固定 argv · 无密钥"| AI["AI Agent 沙箱 + AST 闸门"]
+    OPS -.->|"异地备份 / 对称看门狗"| BK["Backup 备机 (--node backup)"]
+    BK -.->|"按需唤醒"| WK["Worker 算力节点 (--node worker)"]
     WK -.->|"受限 SSH 拉取 & 回传"| OPS
 ```
 
 </details>
 
-### 纵深隔离设计
-
-| 隔离边界 | 实现机制 | 防护目标 |
-|---|---|---|
-| **公网暴露面** | `server.py` 仅监听 `127.0.0.1:8765`，前置 `auth_gate.py`（`127.0.0.1:8766`，429 限流 + Basic Auth） | 杜绝引擎 REST 与后台面板直接暴露公网 |
-| **凭证与密钥** | 容器 `mem_limit: 1g`、`.env` 权限 `600` 且**永不入备份包**；AI 沙箱零密钥挂载 | 即使备份泄露或沙箱越权，均无法触达交易所账户 |
-| **AI 动作半径** | 仅开放只读快照 + `farm/staging` 写入；所有主机动作收敛为 `opverbs` 37 个固定 argv 动词 | 彻底阻断 Shell 注入与 LLM 直接下单/改参数风险 |
-| **多机最小授权** | `serve_backup.py` 经 `authorized_keys` `command=` 强制入口 + 路径/大小/SHA-256 校验 | 算力节点仅可受限拉取备份与回传回测/对账结果 |
-
-### 部署规模对比
-
-默认通过环境变量 `FT_SINGLE_NODE=1`（见 [`common.py`](deploy/ops/lib/common.py)）启用**单机优先模式**：自动跳过跨机对账副本与 `primary-watch-backup.timer` 告警，不依赖外围节点即可跑通核心交易、风控与看板闭环。
-
-| 运行规模 | 节点清单 | 核心能力 | 适用场景与边界 |
-|---|---|---|---|
-| **1 台主机（推荐起步）** | `--node primary`（179 项） | 完整交易引擎、行情采集、`cycle`/`daily`/`backup` 链、12 项 `selfcheck`、WebUI 看板、Hermes + `opbus`（含 `bt.run` 即时回测） | 零额外服务器成本，即装即跑；不含异地备份、跨机看门狗与异步回测农场 |
-| **2 台主机（异地容灾）** | `primary` + `--node backup`（17 项） | 在单机闭环之上补齐**每 6h 异地备份**与**双向对称看门狗**，避免主力机失联静默 | 适合长期无人值守模拟/观察；如需独立对账，可将 `audit_replica.py` 迁移至备机 |
-| **3 台主机（完整解耦）** | `primary` + `backup` + `--node worker`（14 项） | 完整复现三机解耦：独立 SQLite 复算（防单机盲区）、按需唤醒异步回测农场、本地 LLM 情报 S1~S4 | 需维护三机受限 SSH 密钥、备机 [`nightly.sh`](deploy/backup/nightly.sh) 与算力节点按需唤醒配置 |
-
 ---
 
 ## 快速开始
 
-### 1. 30 秒本地体验 WebUI 看板（无需 Docker / Linux / 交易所密钥）
-
-WebUI 完全基于 Python 标准库编写，所有前端脚本、图表库与字体已本地化（Zero-CDN），开箱内置 **确定性 Mock 仿真数据集**（45 天、51 笔历史成交、1 笔在持头寸）：
+### 1. 本地 30 秒预览 WebUI（无需 Docker / Linux / 密钥）
 
 ```bash
 # Linux / macOS
@@ -106,138 +85,82 @@ WEBUI_DEFAULT_MODE=mock python3 webui/server.py --port 8765
 ```
 
 ```powershell
-# Windows（自动探测本机 Python / py / uv 环境）
+# Windows
 webui\start.bat
 ```
 
-启动后访问 `http://127.0.0.1:8765/` 即可查看总览、权益曲线、持仓止损标尺、月度盈亏日历（支持下钻当日订单）、标的排行与风控状态。
+浏览器访问 `http://127.0.0.1:8765/` 即可查看仿真看板（内置 45 天成交数据集；快捷键：`1`~`9` 切页、`P` 隐私脱敏、`M` 切换仿真/实盘、`?` 帮助）。接口与网关详情见 [webui/README.md](webui/README.md)。
 
-<div align="center">
-  <img src="webui/preview_overview.png" alt="ASTROLABE WebUI 看板预览" width="900" />
-</div>
+### 2. Linux 单机部署（Docker + systemd）
 
-> [!TIP]
-> **看板内置快捷键**：`1`~`9` 切换面板、`P` 隐私脱敏模式（Streamer Mode）、`M` 切换仿真/实盘模式、`R` 刷新、`F` 全屏、`?` 查看速查表。更多接口与网关部署详见 [webui/README.md](webui/README.md)。
+```bash
+# 1) 准备环境变量与脱敏配置（切勿提交 .env）
+cp deploy/engine/.env.example deploy/engine/.env
+cp deploy/engine/config.template.json deploy/engine/user_data/config.json
+chmod 600 deploy/engine/.env
 
----
+# 2) 预览并原子落盘 primary 清单（本地演练可加 --root /tmp/stage --skip-chown）
+python3 deploy/tools/apply_manifest.py --node primary
+python3 deploy/tools/apply_manifest.py --node primary --apply
 
-### 2. 单机部署完整交易与运维闭环（Linux / Docker + systemd）
+# 3) 启动引擎并执行 12 项全检
+docker compose -f deploy/engine/docker-compose.yml up -d
+python3 /srv/ft-dryrun/ops/selfcheck.py
 
-**前置要求**：Linux 主机、Python 3.10+、Docker Engine & Docker Compose v2、`systemd`。
-
-1. **准备环境与脱敏配置**（切勿将 `.env` 或真实密钥提交至 Git）：
-   ```bash
-   cp deploy/engine/.env.example deploy/engine/.env
-   cp deploy/engine/config.template.json deploy/engine/user_data/config.json
-   # 编辑 deploy/engine/.env：保留 FT_SINGLE_NODE=1，填写 REST API 密码与 JWT 密钥
-   # 编辑 deploy/engine/user_data/config.json：确认 dry_run=true，按需填入测试凭据
-   chmod 600 deploy/engine/.env
-   ```
-
-2. **预览并原子落盘部署清单**（默认仅预览，加 `--apply` 后写入 `/srv/*`；支持本地沙箱预演）：
-   ```bash
-   # 本地无副作用预演：
-   python3 deploy/tools/apply_manifest.py --node primary --root /tmp/astrolabe-stage --skip-chown
-
-   # 生产主机正式预览与落盘（179 条 primary 清单）：
-   python3 deploy/tools/apply_manifest.py --node primary
-   python3 deploy/tools/apply_manifest.py --node primary --apply
-   ```
-
-3. **启动交易容器与核心自检**：
-   ```bash
-   docker compose -f deploy/engine/docker-compose.yml up -d
-   # 切换为 v4.9 冻结基线（EmaBreakoutBreadth）并运行 12 项全检：
-   python3 /srv/ft-dryrun/ops/selfcheck.py
-   ```
-
-4. **安装并启用 systemd 定时运维链**：
-   ```bash
-   cp deploy/units/*.service deploy/units/*.timer deploy/units/*.path /etc/systemd/system/
-   systemctl daemon-reload
-   systemctl enable --now ft-cycle.timer ft-daily.timer ft-backup.timer ft-agent.service ft-kill.path
-   ```
+# 4) 启用定时运维与风控守护
+cp deploy/units/*.service deploy/units/*.timer deploy/units/*.path /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now ft-cycle.timer ft-daily.timer ft-backup.timer ft-agent.service ft-kill.path
+```
 
 <details>
-<summary><b>可选：开启 2 节点 / 3 节点扩展配置指引</b></summary>
+<summary>可选：扩展 2 节点（Backup）或 3 节点（Worker）配置步骤</summary>
 
-1. **备份与双向看门狗节点（BACKUP）**：
-   - 在主力机 `/etc/ft-offsite.env` 配置 `OFFSITE_DEST` 与 `BACKUP_HOST`；
-   - 在备机配置 `/etc/ft-watch.env`（设置 `PRIMARY_HOST`）并落盘 `python3 deploy/tools/apply_manifest.py --node backup --apply`（17 条）；
-   - 在主力机启用 `primary-watch-backup.timer`，在备机启用 `primary-watch.timer`。
-2. **独立对账、回测农场与情报节点（Worker）**：
-   - 在 [`deploy/policy/autonomy.json`](deploy/policy/autonomy.json) 中配置 `farm.wake_mode` 与 `farm.wake_target`；
-   - 在算力机配置 `PRIMARY_HOST` / `PRIMARY_SSH_TARGET`，落盘 `python3 deploy/tools/apply_manifest.py --node worker --apply`（14 条）并通过受限入口 [`serve_backup.py`](deploy/ops/serve_backup.py) 对接。
+1. **备份节点（`backup`）**：主力机 `/etc/ft-offsite.env` 配置 `OFFSITE_DEST` 与 `BACKUP_HOST`；备机 `/etc/ft-watch.env` 配置 `PRIMARY_HOST`，执行 `apply_manifest.py --node backup --apply` 后分别启用 `primary-watch-backup.timer` 与 `primary-watch.timer`。
+2. **算力节点（`worker`）**：在 [`deploy/policy/autonomy.json`](deploy/policy/autonomy.json) 配置 `farm.wake_mode` 与 `farm.wake_target`，算力机配置 `PRIMARY_HOST` / `PRIMARY_SSH_TARGET` 并执行 `apply_manifest.py --node worker --apply`，经 [`serve_backup.py`](deploy/ops/serve_backup.py) 对接。
 
 </details>
 
 ---
 
-## AI 旁路治理与安全边界
+## AI 安全边界
 
-系统将 AI 定位为**“沙箱内的受控值班员与研究员”**——遵循一条不可动摇的原则：**只可程序化放开“减少风险敞口”的动作，绝不放开“增加风险敞口”或直接下单的权限**。
+AI 旁路严格遵循 **「只放开减少风险敞口的权限，永不放开增加风险敞口或直接下单权限」**，不绑定特定 Agent 框架（仓库内置 [`deploy/hermes/`](deploy/hermes/) 作为参考接入实现，唤醒 CLI 可通过 `FT_AGENT_BIN` 环境变量替换）。
 
-### `opbus` 三档权限矩阵（共 37 个固定 argv 动词）
-
-**AI Agent 沙箱不限制具体 Agent 框架或网关**（可接入 Claude / Codex / OpenCode / 自定义 OpenAI-Compatible Agent，仓库另提供 [`deploy/hermes/`](deploy/hermes/) 作为参考接入实现）。沙箱内无交易密钥、无宿主机 Shell，所有主机侧动作必须经 [`opverbs.py`](deploy/ops/opverbs.py) 校验标量参数并审计留痕（`hermes_decisions.jsonl`）：
-
-| 权限级别 | 数量 | 约束机制 | 典型能力与边界 |
+| 权限级别 | 动词数 | 核心约束 | 代表能力 |
 |---|---:|---|---|
-| **`READ`** | 15 | 无副作用，随时放行 | 12 项 `selfcheck`、主机快照、`independent_global` 台账、P5 进度、告警查询、运行单测、生成只读研究汇总包 |
-| **`WRITE`** | 18 | 速率限制 + 必填 `reason` + 审计 + 失败告警 + 自动 TTL 回退 | `ctl.pause` / `ctl.resume`、证据收紧广度闸门 `gate.set`（3..5 且 6h 回落）、有条件刹车 `ctl.kill`（需主机侧四条硬谓词至少一条成立）、即时回测 `bt.run`、触发 `autoapply` 候选校验（受 [`autonomy.json`](deploy/policy/autonomy.json) `min_dsr >= 0.95`、`verdicts=["skill"]`、`dry_run=true` 硬锁） |
-| **`L1`（人工专属）** | 4 | **永远拒绝**，只可提交提案登记 | `change.param`（改策略参数）、`change.strategy`（切换策略类）、`whitelist`（改白名单）、`halt.reset`（解除硬熔断） |
+| **`READ`** | 15 | 无副作用，随时可调用 | `selfcheck`、主机快照、`independent_global` 台账、P5 进度、告警查询、运行单测 |
+| **`WRITE`** | 18 | 速率限流 + 必填 `reason` 审计 + 告警 + TTL 自动回退 | `ctl.pause` / `ctl.resume`、收紧广度闸门 `gate.set`（6h 回落）、四谓词有条件刹车 `ctl.kill`、即时回测 `bt.run` |
+| **`L1`（人工专属）** | 4 | **永远拒绝执行**，仅支持提交提案登记 | `change.param`（改参）、`change.strategy`（换策略）、`whitelist`（改白名单）、`halt.reset`（解除硬熔断） |
 
-### 代码级策略变体闸门（[`strategy_gate.py`](deploy/ops/strategy_gate.py)）
-- **AST 静态安检**：强制 `IStrategy` 子类、导入白名单（仅允许 `math`/`numpy`/`pandas`/`talib`/`freqtrade` 等数值计算库，禁 `os`/`subprocess`/`socket`/`urllib`/`pickle`）、禁用 `eval`/`exec`/`open`/`__import__` 与 dunder 穿透、单文件 `<= 64KB` 且纯 LF。
-- **物理隔离**：通过闸门的变体只允许进入临时回测容器运行，**绝不写入主引擎策略目录**。
-
----
-
-## 策略基线与研究证否结论
-
-### 冻结基线规范（`v4.9`，见 [`freeze.json`](deploy/engine/freeze.json)）
-
-| 参数 / 机制 | 当前冻结口径 | 说明 |
-|---|---|---|
-| **策略类与周期** | `EmaBreakoutBreadth` / `4H` | 继承 [`EmaBreakout.py`](deploy/engine/EmaBreakout.py)（EMA20 > EMA60 + 收盘首破前 20 根最高价）；`startup_candle_count=399` 消除指标递归残差 |
-| **交易池与仓位** | OKX 25 对现货 · 4 槽 · 4.0 USDT/仓 | `dry_run: true`、`dry_run_wallet: 100`；`vol_target` 按 30 根 4H 波动率等比缩放仓位（0.5x~1.0x，只缩不放） |
-| **退出与硬风控** | 硬止损 `3%` · 跌破 EMA20 离场 · 最长持仓 7 天 | 含单日入场/名义上限、峰值回撤降半/熔断、单月亏损熔断（fail-closed）及交易所侧保护 |
-| **信号广度闸门** | [`EmaBreakoutBreadth.py`](deploy/engine/EmaBreakoutBreadth.py) `MIN_SIGNAL_BREADTH=3` | 仅在同时出现 `>= 3` 个标的入场信号时放行（只做附加拒绝 + fail-open），降低平静期无效磨损 |
-| **权威测量口径** | `independent_global`（全局单流）与独立窗口 | 严禁以重叠持仓虚增的“全信号口径”作为上线依据；执行成本盈亏平衡点约 `40–42 bps` |
-
-### 5 条已被证否的研究方向（附样本外结论）
-
-以下为本项目在多口径回测与滚动样本外检验（WFV）中证否的常见优化方向：
-
-| 被证否方向 | 核心现象与实验数据 | 结论（为何不采纳） |
-|---|---|---|
-| **高波动减仓 / ATR 上限 / 移动止盈** | 三次同型反证（A1 波动过滤、trailing 止盈 `-17.98%`、ATR 上限 3 折 WFV 第 2 折失守 `ΔPF -0.156`） | 趋势突破策略利润高度依赖极端单边右尾；压低波动本质是**“用右尾收益换左尾平稳”** |
-| **放宽广度闸门 / 扩容标的池（U1）** | 闸门 3→2 最大回撤放大至 `1.64×`；白名单 25→40 对成交增 25.7%，但总净利由 `+7.495U` 降至 `+3.852U` | 低流动性或边缘标的放大无效损耗，策略容量存在结构上限（~490 笔 / 11 个月） |
-| **切至 1H 高频周期** | 1H 回测 902 笔 PF `0.968`（净亏 `-1.46U`），对比 4H 基线 289 笔 PF `1.214`（`+4.24U`） | 高频假突破激增，双边手续费与滑点彻底吞噬正期望 |
-| **按历史利润剔除/优选标的** | 2025 年最差 5 对中有 4 对在 2026 年转正；第 3 折走前剔除使右尾收益被砍 `86%` | 跨周期交叉验证泛化力弱，属于典型事后过拟合 |
-| **依赖 `price_side` 代理滑点** | 误将订单簿摆盘参数等效为实盘滑点保护 | 掩盖真实冲击成本；实际盈利极度依赖总摩擦成本 `<= 40 bps` |
+- **代码级策略变体闸门**（[`strategy_gate.py`](deploy/ops/strategy_gate.py)）：AI 生成的策略变体须通过 AST 白名单（禁用 `os`/`subprocess`/`socket`/`eval`/`open` 等危险调用）、`<= 64KB` 及纯 LF 检查，且仅允许在临时回测容器执行，绝不触及主策略目录。
+- **参数自动应用硬锁**（[`autonomy.json`](deploy/policy/autonomy.json)）：受 `dry_run: true`、`min_dsr >= 0.95`、`verdicts: ["skill"]` 及每日上限约束。
 
 ---
 
-## 测试与架构审计
+## 策略基线与研究结论
 
-项目内置零外部依赖单测套件与仓库级门禁，所有改动建议先通过以下三道本地校验：
+**冻结基线 `v4.9`**（[`freeze.json`](deploy/engine/freeze.json)）：[`EmaBreakoutBreadth`](deploy/engine/EmaBreakoutBreadth.py)（基于 [`EmaBreakout.py`](deploy/engine/EmaBreakout.py) 4H EMA20>60 + HH20 突破；`startup_candle_count=399`；OKX 25 对现货、4 槽、4.0 USDT/仓、`vol_target` 缩仓、广度闸门 `>= 3`、硬止损 3%、最长持仓 7 天）。权威评估以 `independent_global` 全局单流口径为准，执行成本盈亏平衡点约 `40–42 bps`。
+
+### 已证否的常见优化方向
+
+| 方向 | 样本外实测结论 | 证否原因 |
+|---|---|---|
+| **高波动减仓 / ATR 上限 / 移动止盈** | 三次同型反证（移动止盈 `-17.98%`，ATR 上限 3 折 WFV 第 2 折失守） | 趋势策略利润依赖极端右尾；压低波动本质是“用右尾收益换左尾平稳” |
+| **放宽广度闸门 / 扩充标的池** | 闸门 `3→2` 回撤放大至 `1.64×`；白名单 `25→40` 对净利反降（`+7.495U → +3.852U`） | 低流动性与边缘标的放大磨损，策略容量存在结构上限（~490 笔 / 11 月） |
+| **切换 1H 高频周期** | 1H 902 笔 PF `0.968`（`-1.46U`）vs 4H 289 笔 PF `1.214`（`+4.24U`） | 高频假突破激增，双边手续费与滑点彻底吞噬正期望 |
+| **按历史利润淘汰/精选标的** | 上一年最差 5 对中有 4 对在次年转正；走前剔除砍掉第 3 折 `86%` 利润 | 跨周期泛化力极弱，属于典型事后过拟合 |
+| **用 `price_side` 代理滑点** | 回测误将摆盘参数视为真实滑点保护 | 掩盖冲击成本，导致模拟收益系统性偏乐观 |
+
+---
+
+## 测试与审计
 
 ```bash
-# 1. 运行全量单元测试（共 13 个测试模块，Windows 下可通过 PYTHON 环境变量指定解释器）
-sh deploy/tests/run_tests.sh
-
-# 2. 校验 manifest 清单完整性、零 CRLF、Python 语法及 JSON 合法性
-python3 deploy/sync.py --check-local
-
-# 3. 严格模式架构审计（检查未声明投放、死链动词、canonical 节点约束等）
-python3 deploy/tools/arch_audit.py --strict
+sh deploy/tests/run_tests.sh                 # 13 个纯标准库单测模块（本地 12 通过，1 SKIP 需容器内 freqtrade）
+python3 deploy/sync.py --check-local         # 校验 manifest 完整性、零 CRLF、Python 语法与 JSON 结构（210 项）
+python3 deploy/tools/arch_audit.py --strict  # 严格模式架构审计（0 违规，0 警告）
 ```
-
-**当前仓库校验基准状态**：
-- `deploy/tests/run_tests.sh`：**12 / 13 通过**（0 失败；仅 `test_breadth_gate` 因本地无容器内 `freqtrade` 依赖自动记为 `SKIP`，在引擎容器内可全量执行）。
-- `deploy/sync.py --check-local`：`OK (210 entries, 208 unique sources)`。
-- `deploy/tools/arch_audit.py --strict`：退出码 `0`（0 结构性违规，0 警告）。
 
 ---
 
@@ -245,38 +168,29 @@ python3 deploy/tools/arch_audit.py --strict
 
 ```text
 .
+├── assets/              # 系统架构全景图等展示资源
 ├── deploy/
-│   ├── engine/          # Freqtrade compose、config.template.json、.env.example、freeze.json (v4.9) 与策略源码
-│   ├── ops/             # 73 个运维/风控/台账/对账/门禁/opbus 文件（含 65 顶层脚本与 ops/lib/）
-│   ├── units/           # 35 个 systemd service / timer / path 单元声明
-│   ├── policy/          # 自主化与硬锁单一真源 autonomy.json
+│   ├── engine/          # Freqtrade compose、脱敏配置模板、.env.example、freeze.json (v4.9) 与策略源码
+│   ├── ops/             # 核心运维、风控、台账、对账、AST 门禁与 opbus 脚本（含 ops/lib/）
+│   ├── units/           # 35 个 systemd service / timer / path 单元
+│   ├── policy/          # 自主化与硬锁策略单一真源 autonomy.json
 │   ├── tools/           # 原子部署 apply_manifest.py、架构审计 arch_audit.py 等
 │   ├── market/          # OKX 公开 K 线增量采集器 collector.py
-│   ├── runtime/         # 备份、异地推送与数据审计脚本
-│   ├── hermes/          # AI Agent 接入参考实现（SOUL 规范、提示词与问答技能，可按需替换为任意 Agent）
+│   ├── runtime/         # 本地备份、异地推送与数据审计脚本
+│   ├── hermes/          # 可选 AI Agent 接入参考实现（SOUL 规范、提示词与问答技能）
 │   ├── backup/ & intel/ # 可选多机扩展：备机看门狗调度与本地 LLM 情报流水线
-│   ├── tests/           # 13 个自动化单测模块与统一入口 run_tests.sh
-│   ├── manifest.json    # 210 条声明式部署清单（62 条 canonical 核验基线）
-│   └── sync.py          # 清单一致性与同步校验脚本
+│   ├── tests/           # 13 个自动化单测与统一入口 run_tests.sh
+│   ├── manifest.json    # 210 条声明式部署清单
+│   └── sync.py          # 清单一致性校验与同步工具
 ├── webui/               # 零外部依赖 ASTROLABE 只读量化看板（Mock / Live 双模）
-├── research/            # 槽位置换检验等独立量化研究脚本
-├── assets/              # 系统架构全景图等静态展示资源
-├── .github/workflows/   # GitHub Actions CI 自动门禁（同步校验 / 架构审计 / 单元测试）
+├── research/            # 槽位置换检验等独立研究脚本
+├── .github/workflows/   # GitHub Actions CI 自动门禁
 ├── LICENSE              # MIT 开源许可证
 └── README.md
 ```
-
-### 关键模块入口
-
-| 模块 | 入口文件 |
-|---|---|
-| **WebUI 看板与接口** | [webui/README.md](webui/README.md) · [webui/server.py](webui/server.py) · [webui/start.bat](webui/start.bat) |
-| **策略内核与冻结基线** | [EmaBreakout.py](deploy/engine/EmaBreakout.py) · [EmaBreakoutBreadth.py](deploy/engine/EmaBreakoutBreadth.py) · [freeze.json](deploy/engine/freeze.json) |
-| **AI 运维总线与门禁** | [opverbs.py](deploy/ops/opverbs.py) · [strategy_gate.py](deploy/ops/strategy_gate.py) · [autonomy.json](deploy/policy/autonomy.json) |
-| **声明式部署与审计** | [manifest.json](deploy/manifest.json) · [apply_manifest.py](deploy/tools/apply_manifest.py) · [arch_audit.py](deploy/tools/arch_audit.py) |
 
 ---
 
 ## 免责声明
 
-本项目仅供量化系统工程架构、自动化运维风控及回测研究学习参考。数字资产市场波动剧烈，任何回测结果或模拟盘（Dry-Run）表现均不构成投资建议或未来收益保证，使用者须自行评估并承担一切实盘风险。
+本项目仅供量化系统工程架构、自动化运维风控及回测研究学习参考。数字资产市场波动剧烈，任何回测或模拟盘（Dry-Run）表现均不构成投资建议或未来收益保证，使用者须自行评估并承担一切实盘风险。
