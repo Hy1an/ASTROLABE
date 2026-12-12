@@ -85,10 +85,10 @@ class TestPolicyDefaults(_PolicyCase):
         self.assertFalse(ok2, "超过 14 天必须拒绝")
 
     def test_repo_autonomy_policy_strict_dsr_gate(self):
-        """仓库实文件守卫（2026-11-30 关机修复）：deploy/policy/autonomy.json 必须停在严格口径。
+        """仓库实文件守卫：deploy/policy/autonomy.json 必须停在严格口径。
 
         上面几条用临时 policy 验证「机制可放宽/可收紧」；本条锁定仓库里真正要落盘的那份，
-        防止 2026-11-26 的放宽被悄悄改回来（DSR 结案 gap −0.195 未通过，门禁不得放宽）。
+        防止门禁放宽被意外提交（DSR 评估 gap −0.195 未通过，门禁不得放宽）。
         """
         env_backup = os.environ.pop("AUTONOMY_POLICY", None)
         policy._cache.clear()

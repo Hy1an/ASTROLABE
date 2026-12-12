@@ -2,7 +2,7 @@
   "version": 3,
   "updated_at": "2026-11-30T16:00:00+08:00",
   "authorized": "policy baseline: automated pipeline enabled with strict dry-run lock",
-  "note": "2026-11-30 关机归档修复：撤回 2026-11-26 的 autoapply 段放宽，回归 2026-11-25 口径（min_dsr 0.95 / verdicts=[skill] / max_per_day 1 / max_param_changes 3 / max_evidence_age_days 8）。理由：DSR 已结案 N=29、门槛 2.217、最高观测夏普 2.022、gap -0.195（未通过），自动改参是唯一能触及策略常量的通道，不应在有未通过门禁时放宽。evidence_gate/opbus/farm/proposal 段保持现状（opbus.rate_max_per_hour=24 不低于 TestOpverbsWiring 要求的 12）。hard_locks.dry_run 始终为 true。",
+  "note": "严格 DSR 门禁基线（min_dsr 0.95 / verdicts=[skill] / max_per_day 1 / max_param_changes 3 / max_evidence_age_days 8）。理由：DSR 评估 N=29、门槛 2.217、最高观测夏普 2.022、gap -0.195（未通过），自动改参是唯一能触及策略常量的通道，不应在有未通过门禁时放宽。evidence_gate/opbus/farm/proposal 段保持现状（opbus.rate_max_per_hour=24 不低于 TestOpverbsWiring 要求的 12）。hard_locks.dry_run 始终为 true。",
   "autoapply": {
     "enabled": true,
     "max_per_day": 1,

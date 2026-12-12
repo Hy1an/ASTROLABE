@@ -55,7 +55,6 @@ EXPECTED_TIMERS = [
 ]
 EXPECTED_SERVICES = (
     "ft-kill.path",
-    "magpie.service",
     "astrolabe-webui.service",
     "astrolabe-webui-gate.service",
 )

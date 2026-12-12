@@ -388,7 +388,7 @@ def compute_benchmark(pairs, timerange, csv_dir=None, timeframe="4H"):
         else:
             result["reason"] = "no_csv_data"
             result["missing_pairs"] = sorted(pairs)
-            result["note"] = "行情数据已于 2026-11-30 关机归档时删除，重启铺好 %s 后本段才有值" % csv_dir
+            result["note"] = "未检测到本地行情 CSV 数据，按 collector.py 铺好 %s 后本段将自动输出基准对比" % csv_dir
     except Exception as exc:  # noqa: BLE001  纯测量件，绝不让基准计算拖垮台账
         result["status"] = "unavailable"
         result["reason"] = "error: %s" % exc

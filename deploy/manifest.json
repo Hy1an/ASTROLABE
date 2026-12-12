@@ -730,13 +730,6 @@
       "owner": "root:root"
     },
     {
-      "src": "deploy/units/magpie.service",
-      "node": "primary",
-      "dest": "/etc/systemd/system/magpie.service",
-      "mode": "0600",
-      "owner": "root:root"
-    },
-    {
       "src": "deploy/units/ft-agent.service",
       "node": "primary",
       "dest": "/etc/systemd/system/ft-agent.service",

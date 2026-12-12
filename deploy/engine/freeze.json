@@ -148,8 +148,8 @@
     },
     {
       "at": "2026-11-30T07:52:52Z",
-      "kind": "archive_sync",
-      "note": "2026-11-30 关机归档后按归档包 v4.9 对齐仓库镜像与双策略字节；仓库文件与生产归档逐字节一致",
+      "kind": "baseline_sync",
+      "note": "按 v4.9 冻结基线对齐仓库镜像与双策略字节，仓库源码与冻结哈希逐字节一致",
       "repo_sync": {
         "EmaBreakout.py": "git checkout ff952bd -> 3d2ea999d88a33fc6ec06d974ab8dff1541134c674b7ae36119621f5ce5a7f80",
         "EmaBreakoutBreadth.py": "git checkout 8e897fe -> 985244e431d469be5419c579352e853ddd53817dc48647c78bd0e897b8a6cd83"

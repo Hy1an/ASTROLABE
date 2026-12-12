@@ -31,7 +31,7 @@
 - **确定性运维闭环**：通过 `systemd` 串联每小时采集同步（`cycle.sh`）、每日体检与台账（`daily_chain.sh`）、每 6h 加密隔离备份（`backup_chain.sh`）、5 分钟规则巡检（`ft_agent.py`）与秒级熔断（`ft-kill.path`）。
 - **零依赖 WebUI 看板**：纯 Python 标准库后端 + Zero-CDN 本地静态资源，开箱支持 **Mock 确定性仿真** 与 **Live 实盘直连**双模，提供收益曲线、日历热力图、持仓止损标尺与信号诊断。
 - **不限框架的 AI 旁路**：可接入任意 AI Agent / LLM 网关，沙箱内**零交易所密钥、无宿主 Shell**，主机动作严格收敛为 `opverbs` **37 个固定 argv 动词**，策略变体必须通过 AST 静态安检。
-- **声明式防漂移部署**：以 [`manifest.json`](deploy/manifest.json) 为单一真源（210 条部署映射 / 62 条核验基线），配合 [`apply_manifest.py`](deploy/tools/apply_manifest.py) 原子落盘与 [`arch_audit.py`](deploy/tools/arch_audit.py) 架构门禁。
+- **声明式防漂移部署**：以 [`manifest.json`](deploy/manifest.json) 为单一真源（209 条部署映射 / 62 条核验基线），配合 [`apply_manifest.py`](deploy/tools/apply_manifest.py) 原子落盘与 [`arch_audit.py`](deploy/tools/arch_audit.py) 架构门禁。
 
 ---
 
@@ -160,7 +160,7 @@ AI 旁路严格遵循 **「只放开减少风险敞口的权限，永不放开�
 
 ```bash
 sh deploy/tests/run_tests.sh                 # 13 个纯标准库单测模块（本地 12 通过，1 SKIP 需容器内 freqtrade）
-python3 deploy/sync.py --check-local         # 校验 manifest 完整性、零 CRLF、Python 语法与 JSON 结构（210 项）
+python3 deploy/sync.py --check-local         # 校验 manifest 完整性、零 CRLF、Python 语法与 JSON 结构（209 项）
 python3 deploy/tools/arch_audit.py --strict  # 严格模式架构审计（0 违规，0 警告）
 ```
 
@@ -174,7 +174,7 @@ python3 deploy/tools/arch_audit.py --strict  # 严格模式架构审计（0 违�
 ├── deploy/
 │   ├── engine/          # Freqtrade compose、脱敏配置模板、.env.example、freeze.json (v4.9) 与策略源码
 │   ├── ops/             # 核心运维、风控、台账、对账、AST 门禁与 opbus 脚本（含 ops/lib/）
-│   ├── units/           # 35 个 systemd service / timer / path 单元
+│   ├── units/           # 34 个 systemd service / timer / path 单元
 │   ├── policy/          # 自主化与硬锁策略单一真源 autonomy.json
 │   ├── tools/           # 原子部署 apply_manifest.py、架构审计 arch_audit.py 等
 │   ├── market/          # OKX 公开 K 线增量采集器 collector.py
@@ -182,7 +182,7 @@ python3 deploy/tools/arch_audit.py --strict  # 严格模式架构审计（0 违�
 │   ├── hermes/          # 可选 AI Agent 接入参考实现（SOUL 规范、提示词与问答技能）
 │   ├── backup/ & intel/ # 可选多机扩展：备机看门狗调度与本地 LLM 情报流水线
 │   ├── tests/           # 13 个自动化单测与统一入口 run_tests.sh
-│   ├── manifest.json    # 210 条声明式部署清单
+│   ├── manifest.json    # 209 条声明式部署清单
 │   └── sync.py          # 清单一致性校验与同步工具
 ├── webui/               # 零外部依赖 ASTROLABE 只读量化看板（Mock / Live 双模）
 ├── research/            # 槽位置换检验等独立研究脚本
