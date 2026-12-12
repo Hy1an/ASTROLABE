@@ -275,25 +275,13 @@ window.addEventListener('keydown', (e) => {
     toggleFullscreen();
   } else if (e.key === '?' || (e.shiftKey && e.key === '/')) {
     openShortcutsDialog();
-  } else if (e.key >= '1' && e.key <= '9') {
-    closeAllOpenDialogs();
-    const idx = parseInt(e.key, 10) - 1;
+  } else if ((e.key >= '1' && e.key <= '9') || e.key === '0' || e.key === '-' || e.key === '=') {
+    const idx = e.key === '0' ? 9 : e.key === '-' ? 10 : e.key === '=' ? 11 : (parseInt(e.key, 10) - 1);
     if (idx < PAGE_IDS.length) {
-      const navs = document.querySelectorAll('.m3-nav-pill');
+      closeAllOpenDialogs();
+      const navs = /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('.m3-nav-pill'));
       if (navs[idx]) showPage(PAGE_IDS[idx], navs[idx]);
     }
-  } else if (e.key === '0') {
-    closeAllOpenDialogs();
-    const navs = document.querySelectorAll('.m3-nav-pill');
-    if (navs[9]) showPage(PAGE_IDS[9], navs[9]);
-  } else if (e.key === '-') {
-    closeAllOpenDialogs();
-    const navs = document.querySelectorAll('.m3-nav-pill');
-    if (navs[10]) showPage(PAGE_IDS[10], navs[10]);
-  } else if (e.key === '=') {
-    closeAllOpenDialogs();
-    const navs = document.querySelectorAll('.m3-nav-pill');
-    if (navs[11]) showPage(PAGE_IDS[11], navs[11]);
   }
 });
 

@@ -153,7 +153,7 @@ function renderKPIs(s, liveOpen) {
       if (hasVal && Math.abs(prevPnl - pnl) > 0.0001) {
         animateValue('kpi-total-pnl', prevPnl, pnl);
       } else {
-        pnlEl.textContent = (pnl >= 0 ? '+' : '') + parseFloat(pnl).toFixed(4) + ' U';
+        pnlEl.textContent = (pnl >= 0 ? '+' : '') + Number(pnl).toFixed(4) + ' U';
       }
       pnlEl.dataset.hasVal = '1';
     }
@@ -162,7 +162,7 @@ function renderKPIs(s, liveOpen) {
   const rPnlEl = document.getElementById('kpi-recent-pnl');
   if (rPnlEl) {
     rPnlEl.className = 'm3-badge ' + (pnl > 0 ? 'badge-green' : pnl < 0 ? 'badge-red' : 'badge-gray');
-    rPnlEl.textContent = gPrivacyMode ? '••••' : ((pnl >= 0 ? '+' : '') + parseFloat(pnl).toFixed(4) + ' U');
+    rPnlEl.textContent = gPrivacyMode ? '••••' : ((pnl >= 0 ? '+' : '') + Number(pnl).toFixed(4) + ' U');
   }
 
   const wrEl = document.getElementById('kpi-winrate');
@@ -252,11 +252,12 @@ function renderBalance(status) {
     const stakeBadgeEl = document.getElementById('open-stake-badge');
     if (stakeBadgeEl) stakeBadgeEl.textContent = `单仓 ${fmtStake} USDT`;
     const rawUsedPct = (used / limit) * 100;
-    const usedPct = Math.max(0, Math.min(100, isNaN(rawUsedPct) ? 0 : rawUsedPct)).toFixed(1);
+    const usedPctNum = Math.max(0, Math.min(100, isNaN(rawUsedPct) ? 0 : rawUsedPct));
+    const usedPct = usedPctNum.toFixed(1);
     document.getElementById('used-pct-label').textContent = `${usedPct}% (${gPrivacyMode ? '•••• / •••• U' : used.toFixed(2) + ' / ' + fmtLimit + ' U'})`;
     const bar = document.getElementById('used-pct-bar');
     bar.style.width = usedPct + '%';
-    bar.className = 'm3-progress-fill ' + (usedPct > 80 ? 'fill-red' : usedPct > 50 ? 'fill-yellow' : '');
+    bar.className = 'm3-progress-fill ' + (usedPctNum > 80 ? 'fill-red' : usedPctNum > 50 ? 'fill-yellow' : '');
   } else {
     document.getElementById('bal-total').textContent = '--';
     document.getElementById('bal-free').textContent = '--';

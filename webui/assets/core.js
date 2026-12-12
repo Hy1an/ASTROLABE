@@ -109,10 +109,12 @@ function togglePrivacyMode() {
   renderCurrentView();
 
   // 3. 弹窗若正打开则同步更新弹窗内脱敏状态
-  if (currentDrilldownDay && document.getElementById('dialog-day-drilldown')?.open) {
+  const drillDlg = /** @type {HTMLDialogElement | null} */ (document.getElementById('dialog-day-drilldown'));
+  if (currentDrilldownDay && drillDlg?.open) {
     openDayDrilldown(currentDrilldownDay);
   }
-  if (currentDetailTradeId && document.getElementById('dialog-trade-detail')?.open) {
+  const detailDlg = /** @type {HTMLDialogElement | null} */ (document.getElementById('dialog-trade-detail'));
+  if (currentDetailTradeId && detailDlg?.open) {
     openTradeDetailById(currentDetailTradeId);
   }
 
@@ -121,6 +123,7 @@ function togglePrivacyMode() {
 
 function renderCurrentView() {
   // 逐模块渲染：单个模块报错不再拖垮整页（例如图表引擎缺失时其他面板照常显示）
+  /** @type {Array<[string, () => void]>} */
   const steps = [
     ['实盘诊断', () => renderLiveDiagBanner(gStatus)],
     ['KPI', () => renderKPIs(gSummary, gOpenData?.live)],

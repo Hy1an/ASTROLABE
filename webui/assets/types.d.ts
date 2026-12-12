@@ -261,16 +261,16 @@ declare interface AstrolabeStatus {
     profit_all_coin?: number;
     profit_closed_coin?: number;
   };
-  risk?: Record<string, unknown>;
-  p5?: Record<string, unknown>;
-  p5_progress?: Record<string, unknown>;
-  audit?: Record<string, unknown>;
-  digest?: { status?: string; backup_jp_status?: string; [key: string]: unknown };
-  host?: Record<string, unknown>;
-  drift?: Record<string, unknown>;
-  farm_gaps?: Record<string, unknown>;
-  proposals?: Array<Record<string, unknown>>;
-  signal_ledger?: Record<string, unknown>;
+  risk?: Record<string, any>;
+  p5?: Record<string, any>;
+  p5_progress?: Record<string, any>;
+  audit?: Record<string, any>;
+  digest?: { status?: string; backup_jp_status?: string; [key: string]: any };
+  host?: Record<string, any>;
+  drift?: Record<string, any>;
+  farm_gaps?: Record<string, any>;
+  proposals?: Array<Record<string, any>>;
+  signal_ledger?: Record<string, any>;
 }
 
 declare interface BundlePayload {
