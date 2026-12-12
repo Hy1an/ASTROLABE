@@ -1,6 +1,9 @@
+// @ts-check
 //  Render: Open Trades
 //  Render: Entry Signal Diagnostics
+/** @type {boolean} */
 let gSigHistTradedOnly = false;
+/** @type {boolean} */
 let gSigHistShowAll = false;
 
 function toggleSigHistTraded() {
@@ -12,6 +15,11 @@ function toggleSigHistAll() {
   renderSignalHistory(gSignalHistory);
 }
 
+/**
+ * 渲染当前 4H 突破信号扫描页。
+ * @param {SignalSnapshot | null} d
+ * @returns {void}
+ */
 function renderSignal(d) {
   const listEl = document.getElementById('signal-list');
   const sumEl = document.getElementById('signal-summary');
@@ -86,6 +94,11 @@ function renderSignal(d) {
     <div class="muted" style="font-size:11px;margin-top:10px">入场规则：${escHtml(d.rule || '')}；数据源 Freqtrade /api/v1/pair_candles（4H，按距突破优先级排序）</div>`;
 }
 
+/**
+ * 渲染历史入场信号回放表。
+ * @param {SignalHistory | null} h
+ * @returns {void}
+ */
 function renderSignalHistory(h) {
   const el = document.getElementById('signal-history');
   if (!el) return;
@@ -130,6 +143,12 @@ function renderSignalHistory(h) {
     <div class="muted" style="font-size:11px;margin-top:10px">${h.engine_start ? '引擎启动：' + escHtml(h.engine_start) + '；' : ''}当前展示 ${visible.length}/${filtered.length} 条；信号取自策略自算 enter_long 列，成交与否按 trades 表开仓时间 ±4H 匹配。</div>`;
 }
 
+/**
+ * 渲染当前持仓卡片与止损安全垫标尺。
+ * @param {TradeRecord[] | undefined} live
+ * @param {TradeRecord[] | undefined} db
+ * @returns {void}
+ */
 function renderOpenTrades(live, db) {
   const container = document.getElementById('open-trades-list');
   const trades = Array.isArray(live) && live.length ? live : (Array.isArray(db) ? db : []);
@@ -145,9 +164,9 @@ function renderOpenTrades(live, db) {
 
   // 顶部持仓概览：总浮动盈亏 / 平均收益率 / 占用保证金
   const totalPnl = trades.reduce((s, t) => s + (t.profit_abs ?? t.unrealized_profit ?? 0), 0);
-  const totalStake = trades.reduce((s, t) => s + (parseFloat(t.stake_amount) || 0), 0);
+  const totalStake = trades.reduce((s, t) => s + (parseFloat(String(t.stake_amount ?? '')) || 0), 0);
   const avgPct = trades.reduce((s, t) => s + ((t.profit_ratio ?? (t.profit_pct ? t.profit_pct / 100 : 0)) * 100), 0) / trades.length;
-  const maxOpen = parseInt(gStatus?.engine?.max_open_trades, 10) || 4;
+  const maxOpen = parseInt(String(gStatus?.engine?.max_open_trades ?? ''), 10) || 4;
   const statCard = (label, value, tone) => `
     <div class="m3-card" style="padding:14px 16px">
       <div style="font-size:11px;letter-spacing:.4px;text-transform:uppercase;color:var(--text-tertiary);margin-bottom:6px">${label}</div>
@@ -164,9 +183,9 @@ function renderOpenTrades(live, db) {
     const pnl = t.profit_abs ?? t.unrealized_profit ?? 0;
     const pct = (t.profit_ratio ?? (t.profit_pct ? t.profit_pct / 100 : 0)) * 100;
     const dur = t.open_date ? timeSince(t.open_date) : '--';
-    const openRate = parseFloat(t.open_rate) || 0;
-    const currentRate = parseFloat(t.current_rate || t.close_rate || (openRate * (1 + pct / 100))) || openRate;
-    const stopLoss = parseFloat(t.stop_loss || t.stop_loss_abs || (openRate * 0.97)) || (openRate * 0.97);
+    const openRate = parseFloat(String(t.open_rate ?? '')) || 0;
+    const currentRate = parseFloat(String(t.current_rate || t.close_rate || (openRate * (1 + pct / 100)))) || openRate;
+    const stopLoss = parseFloat(String(t.stop_loss || t.stop_loss_abs || (openRate * 0.97))) || (openRate * 0.97);
 
     const safeCurrent = currentRate > 0 ? currentRate : (openRate > 0 ? openRate : 1);
     const safeStop = stopLoss > 0 ? stopLoss : (safeCurrent * 0.97);
@@ -228,6 +247,11 @@ function resetCalMonth() {
   renderCalendarHeatmap(gDaily);
 }
 
+/**
+ * 渲染月度收益日历热力图。
+ * @param {DailyStat[]} daily
+ * @returns {void}
+ */
 function renderCalendarHeatmap(daily) {
   const container = document.getElementById('calendar-cells');
   const monthLabel = document.getElementById('cal-current-month');
@@ -337,6 +361,11 @@ function renderCalendarHeatmap(daily) {
   container.innerHTML = html;
 }
 
+/**
+ * 渲染日历页与每日收益明细表。
+ * @param {DailyStat[]} daily
+ * @returns {void}
+ */
 function renderDailyPage(daily) {
   renderCalendarHeatmap(daily);
 
@@ -401,6 +430,12 @@ function renderDailyPage(daily) {
 }
 
 //  Render: History Table with Filter & Pagination
+/**
+ * 渲染历史成交明细表。
+ * @param {TradeRecord[]} trades
+ * @param {boolean} [resetPage]
+ * @returns {void}
+ */
 function renderHistory(trades, resetPage = false) {
   // 保持按平仓时间降序排序：最新交易永远置顶
   gHistory = (trades || []).slice().sort((a, b) => (b.close_date || '').localeCompare(a.close_date || ''));
@@ -414,9 +449,9 @@ function onHistoryFilterChange() {
 }
 
 function applyHistoryFilter() {
-  const q = (document.getElementById('hist-search')?.value || '').toLowerCase().trim();
-  const resFilter = document.getElementById('hist-filter-res')?.value || 'all';
-  const reasonFilter = document.getElementById('hist-filter-reason')?.value || 'all';
+  const q = (/** @type {HTMLInputElement | null} */ (document.getElementById('hist-search'))?.value || '').toLowerCase().trim();
+  const resFilter = /** @type {HTMLSelectElement | null} */ (document.getElementById('hist-filter-res'))?.value || 'all';
+  const reasonFilter = /** @type {HTMLSelectElement | null} */ (document.getElementById('hist-filter-reason'))?.value || 'all';
 
   let filtered = gHistory.filter(t => {
     if (q) {
@@ -443,9 +478,9 @@ function applyHistoryFilter() {
   if (histPage > maxPage) histPage = maxPage;
   const pageInfo = document.getElementById('hist-page-info');
   if (pageInfo) pageInfo.textContent = `第 ${histPage} / ${maxPage} 页 (共 ${total} 笔交易)`;
-  const btnPrev = document.getElementById('hist-btn-prev');
+  const btnPrev = /** @type {HTMLButtonElement | null} */ (document.getElementById('hist-btn-prev'));
   if (btnPrev) btnPrev.disabled = (histPage <= 1);
-  const btnNext = document.getElementById('hist-btn-next');
+  const btnNext = /** @type {HTMLButtonElement | null} */ (document.getElementById('hist-btn-next'));
   if (btnNext) btnNext.disabled = (histPage >= maxPage);
 
   const start = (histPage - 1) * HIST_PAGE_SIZE;
@@ -492,6 +527,11 @@ function nextHistPage() {
 }
 
 //  Render: Pairs Ranking & Doughnut Chart (Safe Guard)
+/**
+ * 渲染标的表现榜单与环形占比图。
+ * @param {PairStat[]} pairs
+ * @returns {void}
+ */
 function renderPairs(pairs) {
   const dBadge = document.getElementById('doughnut-badge');
   if (!pairs || !pairs.length) {
@@ -521,7 +561,8 @@ function renderPairs(pairs) {
   const th = getChartTheme();
   const baseOpts = getChartDefaults(th);
   const googlePalette = th.palette;
-  const ctxD = document.getElementById('chart-pairs-doughnut').getContext('2d');
+  const ctxD = /** @type {HTMLCanvasElement | null} */ (document.getElementById('chart-pairs-doughnut'))?.getContext('2d');
+  if (!ctxD) return;
   chartInstances['pairs-doughnut'] = new Chart(ctxD, {
     type: 'doughnut',
     data: {
@@ -620,16 +661,25 @@ function renderPairs(pairs) {
     </tr>`;
   }).join('');
   // 数据刷新时若已有激活排序列，重新应用同步排序；否则清除旧 aria-sort 标记
-  const activeSortTh = document.querySelector('#pairs-table thead th[aria-sort]');
+  const activeSortTh = /** @type {HTMLTableCellElement | null} */ (document.querySelector('#pairs-table thead th[aria-sort]'));
   if (activeSortTh) {
     const dir = activeSortTh.getAttribute('aria-sort');
     const idx = activeSortTh.cellIndex;
     const type = activeSortTh.dataset.type || 'string';
-    applyTableSort(document.getElementById('pairs-table'), idx, type, dir, false);
+    applyTableSort(/** @type {HTMLTableElement | null} */ (document.getElementById('pairs-table')), idx, type, dir, false);
   }
 }
 
 const _tableCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+/**
+ * 对表格体执行客户端多类型排序。
+ * @param {HTMLTableElement | null} table
+ * @param {number} colIndex
+ * @param {string} type
+ * @param {string | null} direction
+ * @param {boolean} [announce]
+ * @returns {void}
+ */
 function applyTableSort(table, colIndex, type, direction, announce = true) {
   if (!table || !table.tBodies[0]) return;
   const tbody = table.tBodies[0];
@@ -641,7 +691,11 @@ function applyTableSort(table, colIndex, type, direction, announce = true) {
     const raw = cell?.dataset?.value ?? cell?.textContent?.trim() ?? '';
     return { row, val: type === 'number' ? parseFloat(raw) || 0 : raw };
   });
-  keyed.sort((a, b) => factor * (type === 'number' ? (a.val - b.val) : _tableCollator.compare(a.val, b.val)));
+  keyed.sort((a, b) => factor * (type === 'number' ? (Number(a.val) - Number(b.val)) : _tableCollator.compare(String(a.val), String(b.val))));
+  /**
+   * @param {HTMLElement} parent
+   * @param {HTMLTableRowElement} node
+   */
   const moveNode = (parent, node) => {
     if (typeof parent.moveBefore === 'function') parent.moveBefore(node, null);
     else parent.appendChild(node);
@@ -660,8 +714,14 @@ function applyTableSort(table, colIndex, type, direction, announce = true) {
   }
 }
 
+/**
+ * 表头按钮触发列排序。
+ * @param {HTMLElement} btn
+ * @param {string} tableId
+ * @returns {void}
+ */
 function sortTableCol(btn, tableId) {
-  const table = document.getElementById(tableId);
+  const table = /** @type {HTMLTableElement | null} */ (document.getElementById(tableId));
   const th = btn.closest('th');
   if (!table || !th) return;
   const nextDir = th.getAttribute('aria-sort') === 'ascending' ? 'descending' : 'ascending';

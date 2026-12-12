@@ -21,19 +21,36 @@ Hermes 判断「引擎停摆」→ `ctl.pause`。如果它判断错了（或异�
 调用点：`opbus.py --once` 每次运行先跑 `check_and_revert()`（幂等、便宜）。
 """
 
+import contextlib
 import json
 import os
 import subprocess
 import sys
 import time
 
+try:
+    import fcntl
+except ImportError:  # Windows 单测环境降级
+    fcntl = None
+
 TTL_FILE = "/srv/ft-dryrun/opbus/ttl.json"
+TTL_LOCK = "/srv/ft-dryrun/opbus/.ttl.lock"
 AUDIT = "/srv/ft-dryrun/opbus/audit.jsonl"
 ALERT = "/srv/ft-dryrun/ops/alert.py"
 
+def _gate_ttl_seconds():
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from lib import policy as _policy
+        hrs = int(_policy.evidence_gate().get("tighten_ttl_hours") or 12)
+        return max(3600, hrs * 3600)
+    except Exception:  # noqa: BLE001
+        return 12 * 3600
+
+
 DEFAULT_TTL = {
     "pause": 2 * 3600,      # 暂停入场：2 小时后自动恢复
-    "gate.set": 6 * 3600,   # 闸门阈值：6 小时后回落（仅当值非预注册值时才有意义）
+    "gate.set": _gate_ttl_seconds(),  # 闸门阈值：与 autonomy.json tighten_ttl_hours 对齐（12 小时后回落）
 }
 
 
@@ -98,66 +115,88 @@ def notify(tag, msg):
         pass
 
 
+@contextlib.contextmanager
+def _ttl_lock():
+    if fcntl is None:
+        yield
+        return
+    os.makedirs(os.path.dirname(TTL_LOCK), exist_ok=True)
+    with open(TTL_LOCK, "w", encoding="utf-8") as fh:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+
+
 def arm(key, revert_argv, why="", ttl=None):
-    """给一个可逆动作装上过期自动回退。"""
-    t = now()
-    d = load()
-    d.setdefault("armed", {})[key] = {
-        "armed_at": iso(t),
-        "expires_at": t + (ttl or DEFAULT_TTL.get(key, 3600)),
-        "revert": list(revert_argv),
-        "why": (why or "")[:200],
-    }
-    save(d)
-    audit(action="arm", key=key, ttl=ttl or DEFAULT_TTL.get(key, 3600), why=why[:120])
-    publish_gate_state(d)
-    return d["armed"][key]
+    """给一个可逆动作装上过期自动回退（持锁防并发丢更新）。"""
+    with _ttl_lock():
+        t = now()
+        d = load()
+        d.setdefault("armed", {})[key] = {
+            "armed_at": iso(t),
+            "expires_at": t + (ttl or DEFAULT_TTL.get(key, 3600)),
+            "revert": list(revert_argv),
+            "why": (why or "")[:200],
+        }
+        save(d)
+        audit(action="arm", key=key, ttl=ttl or DEFAULT_TTL.get(key, 3600), why=why[:120])
+        publish_gate_state(d)
+        return d["armed"][key]
 
 
 def disarm(key, reason="manual"):
-    d = load()
-    if key in (d.get("armed") or {}):
-        d["armed"].pop(key, None)
-        save(d)
-        audit(action="disarm", key=key, reason=reason)
-        publish_gate_state(d)
-        return True
-    return False
+    with _ttl_lock():
+        d = load()
+        if key in (d.get("armed") or {}):
+            d["armed"].pop(key, None)
+            save(d)
+            audit(action="disarm", key=key, reason=reason)
+            publish_gate_state(d)
+            return True
+        return False
 
 
 def check_and_revert(apply=True):
-    """检查到期项并执行回退。返回 [(key, ok, detail)]。"""
-    d = load()
-    armed = d.get("armed") or {}
-    t = now()
-    done = []
-    for key, item in list(armed.items()):
-        if t < (item.get("expires_at") or 0):
-            continue
-        if not apply:
-            done.append((key, None, "would revert"))
-            continue
-        argv = item.get("revert") or []
-        ok, detail = False, ""
-        if argv:
-            try:
-                p = subprocess.run(argv, capture_output=True, timeout=120)
-                ok = p.returncode == 0
-                detail = ((p.stdout or b"") + (p.stderr or b"")).decode(
-                    "utf-8", "replace")[:300]
-            except Exception as exc:  # noqa: BLE001
-                detail = "回退异常：%s" % exc
-        else:
-            ok, detail = True, "无回退命令（仅记录）"
-        armed.pop(key, None)
-        save(d)
-        audit(action="revert", key=key, ok=ok, detail=detail, why=item.get("why"))
-        notify("ttl-expired" if not ok else "heal-ok",
-               "自主动作到期自动回退 %s：%s（原依据：%s）"
-               % (key, "成功" if ok else "失败：" + detail, (item.get("why") or "")[:80]))
-        done.append((key, ok, detail))
-    if apply and done:
-        publish_gate_state(d)
+    """检查到期项并执行回退；回退失败时保留记录待下次重试。返回 [(key, ok, detail)]。"""
+    with _ttl_lock():
+        d = load()
+        armed = d.get("armed") or {}
+        t = now()
+        done = []
+        for key, item in list(armed.items()):
+            if t < (item.get("expires_at") or 0):
+                continue
+            if not apply:
+                done.append((key, None, "would revert"))
+                continue
+            argv = item.get("revert") or []
+            ok, detail = False, ""
+            if argv:
+                try:
+                    p = subprocess.run(argv, capture_output=True, timeout=120)
+                    ok = p.returncode == 0
+                    detail = ((p.stdout or b"") + (p.stderr or b"")).decode(
+                        "utf-8", "replace")[:300]
+                except Exception as exc:  # noqa: BLE001
+                    detail = "回退异常：%s" % exc
+            else:
+                ok, detail = True, "无回退命令（仅记录）"
+            if ok:
+                armed.pop(key, None)
+            else:
+                item["last_error"] = detail[:200]
+                item["retry_count"] = int(item.get("retry_count") or 0) + 1
+            save(d)
+            audit(action="revert", key=key, ok=ok, detail=detail, why=item.get("why"))
+            notify("ttl-expired" if not ok else "heal-ok",
+                   "自主动作到期自动回退 %s：%s（原依据：%s）"
+                   % (key, "成功" if ok else "失败（保留待重试）：" + detail, (item.get("why") or "")[:80]))
+            done.append((key, ok, detail))
+        if apply and done:
+            publish_gate_state(d)
+        return done
     return done
 
 

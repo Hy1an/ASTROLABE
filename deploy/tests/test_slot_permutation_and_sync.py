@@ -3,7 +3,6 @@
 import gzip
 import json
 import os
-import sys
 import tarfile
 import tempfile
 import unittest

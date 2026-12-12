@@ -173,14 +173,19 @@ class _Wallet:
 
 
 class _Frame:
-    """get_pair_dataframe / get_analyzed_dataframe 的替身：支持 df["close"].iloc[-1] 与 columns。"""
+    """get_pair_dataframe / get_analyzed_dataframe 的替身：支持多根 close / g_vol 与 columns。"""
 
-    def __init__(self, close=None, columns=None):
-        if close is not None:
-            self.columns = list(columns or ["close"])
-            self["close"] = types.SimpleNamespace(iloc=[close])
-        else:
-            self.columns = list(columns or [])
+    def __init__(self, close=None, columns=None, g_vol=None):
+        closes = list(close) if isinstance(close, (list, tuple)) else ([close] if close is not None else [])
+        self.columns = list(columns or (["close"] if closes else []))
+        if closes:
+            self["close"] = types.SimpleNamespace(iloc=closes)
+        if g_vol is not None:
+            if "g_vol" not in self.columns:
+                self.columns.append("g_vol")
+            vols = list(g_vol) if isinstance(g_vol, (list, tuple)) else [g_vol, g_vol]
+            self["g_vol"] = types.SimpleNamespace(iloc=vols)
+        self._len = max(len(closes), 1 if closes or g_vol is not None else 0)
 
     def __setitem__(self, key, value):
         self.__dict__[key] = value
@@ -189,7 +194,7 @@ class _Frame:
         return self.__dict__[key]
 
     def __len__(self):
-        return 1
+        return self._len
 
 
 # --------------------------------------------------------------------------------------
@@ -502,6 +507,92 @@ class TestEquityView(_RiskCase):
         trades = [_Trade(pair="BTC/USDT", is_open=False, profit_rate=9.9),
                   _Trade(pair="BTC/USDT", is_open=True, profit_rate=1.25)]
         self.assertEqual(s._open_unrealized(trades), 1.25)
+
+    def test_equity_view_preserves_open_halt_id_and_allows_reset(self):
+        """P0-1 回归：带 wallets 的 _risk_state/_equity_view 不得覆盖 open_halt_id，否则 HALT_RESET 死锁。"""
+        now = datetime(2026, 11, 30, 12, 0, tzinfo=timezone.utc)
+        s = self.strategy(runmode="dry_run", wallets=_Wallet(100.0), frames={})
+        s.config = {"dry_run_wallet": 100.0}
+        s._trades = lambda: []
+        # 先在 100U 权益下建立 high_water，再跌至 70U 触发峰值回撤熔断并落盘 open_halt_id
+        s._risk_state(now - timedelta(minutes=10))
+        s.wallets = _Wallet(70.0)
+        st_halt = s._risk_state(now)
+        action0, reason0, _ = s._brake_decision(st_halt)
+        self.assertEqual((action0, reason0), ("halt", "peak_drawdown_halt"))
+        hid = self.state()["open_halt_id"]
+        self.assertTrue(hid)
+        # 再跑多次 _risk_state（模拟 bot_loop_start + custom_stake_amount 周期）
+        st1 = s._risk_state(now + timedelta(minutes=5))
+        st2 = s._risk_state(now + timedelta(minutes=10))
+        self.assertEqual(self.state()["open_halt_id"], hid)
+        self.assertEqual(st2["drawdown"], st1["drawdown"])
+        # 写入 HALT_RESET 凭据应一次成功复位，且消费后 flag 文件被清除
+        self.write_flag(json.dumps({"halt_id": hid, "operator": "ops", "reason": "P0-1 verify"}))
+        action, reason, _ = s._brake_decision(st2)
+        self.assertEqual((action, reason), ("halt_reset", "peak_drawdown_halt_reset"))
+        self.assertIsNone(self.state()["open_halt_id"])
+        self.assertFalse(os.path.exists(self.flag), "HALT_RESET 凭据消费后必须清除")
+        # 验证 reset 事件明确区分 high_water 与 inception_cum_pnl
+        resets = [e for e in self.events() if e["event"] == "reset"]
+        self.assertEqual(resets[-1]["counters"]["high_water"], "reset_to_equity")
+
+    def test_persisted_halt_blocks_even_after_recovery_and_nan_rate_fails_closed(self):
+        s = self.strategy(runmode="dry_run", frames={"BTC/USDT": _Frame([100.0, 102.0])})
+        hid = s._ensure_halt_event({"equity": 70.0, "peak": 100.0, "drawdown": 30.0}, "peak_drawdown_halt", 25.0)
+        self.assertTrue(hid)
+        # 权益回升或跨月归零时，只要未消费有效 HALT_RESET，不得自行放行
+        recovered = {"equity": 105.0, "peak": 100.0, "drawdown": 0.0, "month_pnl": 0.0}
+        action, reason, _ = s._brake_decision(recovered)
+        self.assertEqual((action, reason), ("halt", "peak_drawdown_halt"))
+        # NaN / 非正成交价在偏离检查中必须 fail-closed
+        self.assertFalse(s._entry_deviation_ok("BTC/USDT", float("nan")))
+        self.assertFalse(s._entry_deviation_ok("BTC/USDT", -1.0))
+
+    def test_entry_deviation_uses_latest_closed_bar_and_fails_closed(self):
+        """P0-2 回归：使用 iloc[-1]（最新收盘根）算偏离，且缺失 K 线时在实盘/dry_run 下 fail-closed。"""
+        # 突破前一根 (iloc[-2])=100，最新信号收盘根 (iloc[-1])=105（强突破 +5%），现价 105.05（偏离 +0.048%）
+        s = self.strategy(runmode="dry_run", frames={"BTC/USDT": _Frame(close=[100.0, 105.0])})
+        self.assertTrue(s._entry_deviation_ok("BTC/USDT", 105.05), "强突破后按最新收盘根算偏离不得误拒")
+        self.assertFalse(s._entry_deviation_ok("BTC/USDT", 106.0), "偏离最新收盘 >0.2% 必须拒绝")
+        # 缺失 K 线时 fail-closed（dry_run 拒绝；backtest 跳过）
+        s_miss = self.strategy(runmode="dry_run", frames={})
+        self.assertFalse(s_miss._entry_deviation_ok("BTC/USDT", 105.0))
+        self.assertFalse(s_miss._data_sanity("BTC/USDT", datetime.now(timezone.utc))[0])
+        s_bt = self.strategy(runmode="backtest", frames={})
+        self.assertTrue(s_bt._entry_deviation_ok("BTC/USDT", 105.0))
+
+    def test_custom_exit_handles_mixed_naive_and_aware_datetimes(self):
+        s = self.strategy()
+        t_naive = _Trade(open_date_utc=datetime(2026, 11, 1, 0, 0))  # naive
+        now_aware = datetime(2026, 11, 8, 0, 0, tzinfo=timezone.utc)
+        self.assertEqual(s.custom_exit("BTC/USDT", t_naive, now_aware, 100.0, 0.01), "max_hold_7d")
+
+    def test_vol_scaled_logging_only_when_shrunk(self):
+        ledger_p = os.path.join(self._tmp.name, "decisions.jsonl")
+        old_lp = EMA.LEDGER_PATH
+        EMA.LEDGER_PATH = ledger_p
+        try:
+            # sigma == VOL_TARGET -> scale == 1.0 -> 不应记 vol_scale_applied
+            s1 = self.strategy(runmode="dry_run", wallets=_Wallet(100.0),
+                               frames={"BTC/USDT": _Frame(close=[100.0, 100.0], g_vol=[EMA.VOL_TARGET, EMA.VOL_TARGET])})
+            s1._trades = lambda: []
+            s1.config = {"dry_run_wallet": 100.0}
+            stake1 = s1.custom_stake_amount("BTC/USDT", datetime.now(timezone.utc), 100.0, 4.0, 1.0, 10.0, 1.0, None, "long")
+            self.assertEqual(stake1, 4.0)
+            self.assertFalse(os.path.exists(ledger_p))
+
+            # sigma == 0.029372 -> scale ~ 0.5 -> 应记 vol_scale_applied
+            s2 = self.strategy(runmode="dry_run", wallets=_Wallet(100.0),
+                               frames={"BTC/USDT": _Frame(close=[100.0, 100.0], g_vol=[0.03, 0.03])})
+            s2._trades = lambda: []
+            s2.config = {"dry_run_wallet": 100.0}
+            stake2 = s2.custom_stake_amount("BTC/USDT", datetime.now(timezone.utc), 100.0, 4.0, 1.0, 10.0, 1.0, None, "long")
+            self.assertLess(stake2, 4.0)
+            recs = [json.loads(ln) for ln in open(ledger_p, encoding="utf-8")]
+            self.assertEqual(recs[0]["reason"], "vol_scale_applied")
+        finally:
+            EMA.LEDGER_PATH = old_lp
 
 
 if __name__ == "__main__":

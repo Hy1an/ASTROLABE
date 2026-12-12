@@ -80,6 +80,41 @@ class MissingArtifactTest(unittest.TestCase):
             places=4,
         )
 
+    def test_server_ctx_lazy_db_timeout_and_500_handler(self):
+        import http.client
+        import json
+        import threading
+        from unittest.mock import patch
+
+        self.assertEqual(self.S.Handler.timeout, 15)
+
+        fake_h = type("_Req", (), {"path": "/api/healthz"})()
+        with patch.object(self.S.loaders, "live_trades_count", side_effect=AssertionError("healthz 不得触库")):
+            ctx = self.S.Ctx(fake_h)
+            self.assertEqual(ctx.live_cnt, 0)
+
+        srv = self.S.ThreadingHTTPServer(("127.0.0.1", 0), self.S.Handler)
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+
+        c = http.client.HTTPConnection("127.0.0.1", srv.server_port, timeout=5)
+        c.request("HEAD", "/favicon.ico")
+        r = c.getresponse()
+        self.assertEqual(r.status, 200)
+        self.assertEqual(r.getheader("Content-Type"), "image/svg+xml")
+        self.assertEqual(r.read(), b"")
+        c.close()
+
+        with patch.dict(self.S.ROUTES, {"/api/healthz": lambda _ctx: (_ for _ in ()).throw(RuntimeError("boom"))}):
+            c2 = http.client.HTTPConnection("127.0.0.1", srv.server_port, timeout=5)
+            c2.request("GET", "/api/healthz")
+            r2 = c2.getresponse()
+            self.assertEqual(r2.status, 500)
+            self.assertEqual(json.loads(r2.read().decode("utf-8"))["error"], "internal_server_error")
+            c2.close()
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

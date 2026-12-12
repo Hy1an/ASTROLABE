@@ -154,7 +154,6 @@ def main():
 
         recent_from = int(now.timestamp() * 1000) - RECENT_BARS * STEP
         prev_c = None
-        findings_before = len(findings)
         for r in confirmed:
             ts, o, h, l, c, v, _ = r
             if h < l or min(o, h, l, c) <= 0 or not (l - 1e-12 <= c <= h + 1e-12):

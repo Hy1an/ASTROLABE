@@ -22,7 +22,6 @@ import json
 import os
 import subprocess
 import sys
-import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -69,8 +68,6 @@ def predicates(state, sc):
     fails = (sc or {}).get("fails") or []
     res.append(("P2_selfcheck_fail", bool(fails), "fails=%s" % (fails[:3],)))
 
-    prof = api("profit") or {}
-    wallet = float(prof.get("dry_run_wallet") or 0) or 100.0
     open_tr = [t for t in (api("status") or []) if isinstance(t, dict)]
     worst = min([float(t.get("profit_ratio") or 0) for t in open_tr], default=0.0)
     res.append(("P3_stop_failed", worst <= HARD_LOSS_RATIO,
@@ -134,11 +131,10 @@ def main():
     except Exception:
         pass
 
-    # arm 6 小时 guarded 恢复
+    # arm 6 小时 guarded 恢复（必须经 ttl_resume_kill.sh 复验 selfcheck 全绿才恢复）
     try:
         import action_ttl
-        action_ttl.arm("kill", ["sh", os.path.join(OPS, "ctl.sh"), "resume",
-                                "ttl-expired-hermes-kill"],
+        action_ttl.arm("kill", ["sh", os.path.join(OPS, "ttl_resume_kill.sh")],
                        why="hermes kill-guard 自动恢复（到期需 selfcheck 绿）",
                        ttl=TTL_SECONDS)
         out["ttl_armed_s"] = TTL_SECONDS

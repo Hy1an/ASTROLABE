@@ -93,6 +93,13 @@ def main():
                 drift.append("active_strategy 缺失(%s)" % act_name)
             elif fz.get("active_strategy_sha256") != sha(act_path):
                 drift.append("active_strategy_sha256(%s)" % act_name)
+        mixins_expected = fz.get("strategy_mixins_sha256")
+        if mixins_expected:
+            mixins_path = os.path.join(os.path.dirname(STRATEGY), "strategy_mixins.py")
+            if not os.path.isfile(mixins_path):
+                drift.append("strategy_mixins.py 缺失")
+            elif mixins_expected != sha(mixins_path):
+                drift.append("strategy_mixins_sha256")
         detail["active_strategy"] = act_name
         cfg_pairs = jsonio.load(CONFIG).get("exchange", {}).get("pair_whitelist", [])
         if sorted(fz.get("pairs") or []) != sorted(cfg_pairs):

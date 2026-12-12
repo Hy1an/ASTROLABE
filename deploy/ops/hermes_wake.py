@@ -10,7 +10,7 @@
 ----
 1. `alert.py` 投递 critical 告警后，把事件追加到 `reports/hermes_wake_queue.jsonl`
    （同一 tag 15 分钟内只排一次）；
-2. `ft-hermes-wake.timer` 每 5 分钟跑本脚本 `--once`；
+2. `ft-pulse.timer` 每 5 分钟跑本脚本 `--once`；
 3. 本脚本取**最早的一个**事件，构造窄 prompt，调 `hermes -z`（锁 + 5 分钟超时）；
 4. 它的输出写 `reports/hermes_wake_log.jsonl`，并且**只有它自己判断需要升级时才发 TG**。
 

@@ -34,10 +34,10 @@ for t in "$HERE"/test_*.py; do
   if out=$("$PY" "$t" 2>&1); then
     PASS=$((PASS + 1))
     echo "OK"
-  elif echo "$out" | grep -q "ModuleNotFoundError"; then
-    # 当前形态缺少被测模块的部署目录（如容器内没有 /srv/research）——如实记为跳过，不算失败
+  elif printf '%s' "$out" | grep -Eq "No module named '(pandas|EmaBreakout|EmaBreakoutBreadth|freqtrade|talib|research)'"; then
+    # 仅允许已声明的可选重依赖/外部目录缺失时跳过；其余 ModuleNotFoundError 一律视为真实失败
     SKIP=$((SKIP + 1))
-    echo "SKIP ($(echo "$out" | grep -o "No module named '[^']*'" | head -1))"
+    echo "SKIP ($(printf '%s' "$out" | grep -o "No module named '[^']*'" | head -1))"
   else
     FAIL=$((FAIL + 1))
     echo "FAIL"

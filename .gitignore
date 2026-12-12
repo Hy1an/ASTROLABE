@@ -1,5 +1,8 @@
 # 本地缓存、编辑器与临时文件
 .tmp/
+.venv/
+.pytest_cache/
+.ruff_cache/
 .vscode/
 .idea/
 *.swp

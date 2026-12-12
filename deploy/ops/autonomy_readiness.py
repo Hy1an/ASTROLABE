@@ -22,6 +22,7 @@
     autonomy_readiness.py [--write]
 """
 import json
+import math
 import os
 import sys
 import time
@@ -51,15 +52,21 @@ def _lim():
 
 
 def _max_age_s():
-    return float(_lim().get("max_evidence_age_days") or 8) * 86400
+    v = _lim().get("max_evidence_age_days")
+    return float(8 if v is None else v) * 86400
 
 
 def _min_dsr():
-    return float(_lim().get("min_dsr") or 0.95)
+    v = _lim().get("min_dsr_prob")
+    if v is None:
+        v = _lim().get("min_dsr")
+    val = float(0.95 if v is None else v)
+    return val if 0.0 <= val <= 1.0 else 0.95
 
 
 def _max_submits_24h():
-    return int(_lim().get("max_per_day") or 1)
+    v = _lim().get("max_per_day")
+    return int(1 if v is None else v)
 
 
 def _kinds():
@@ -145,21 +152,31 @@ def evidence_scan(now_ts):
             except OSError:
                 ts = None
         age_d = None if ts is None else round((now_ts - ts) / 86400.0, 2)
-        fresh = bool(ts is not None and (now_ts - ts) <= _max_age_s())
-        dsr_v = doc.get("dsr")
+        fresh = bool(ts is not None and -300.0 <= (now_ts - ts) <= _max_age_s())
+        dsr_raw = doc.get("dsr")
+        dsr_val = None
+        if dsr_raw is not None and not isinstance(dsr_raw, bool):
+            try:
+                tmp_dsr = float(dsr_raw)
+                if math.isfinite(tmp_dsr) and 0.0 <= tmp_dsr <= 1.0:
+                    dsr_val = tmp_dsr
+            except (TypeError, ValueError):
+                dsr_val = None
         found.append({
             "file": "reports/" + name,
             "kind": doc.get("kind"),
             "verdict": doc.get("verdict"),
-            "dsr": dsr_v,
+            "dsr": dsr_raw,
             "age_days": age_d,
             "ts_source": src,
             "fresh": fresh,
             "wfv_pass": doc.get("wfv_pass"),
             "target_params": doc.get("target_params") or doc.get("evaluated_params"),
-            "actionable": bool(fresh and doc.get("verdict") in _verdicts()
-                               and (dsr_v is None or float(dsr_v) >= _min_dsr())
-                               and doc.get("wfv_pass") is not False),
+            "actionable": bool(
+                fresh and doc.get("verdict") in _verdicts()
+                and dsr_val is not None and dsr_val >= _min_dsr()
+                and doc.get("wfv_pass") is not False
+            ),
         })
     return found
 
@@ -203,9 +220,13 @@ def main():
         ttl = as_dict(load_json(TTL_FILE, {})).get("armed") or {}
         ttl_src = "files"
 
+    lim = _lim()
+    auto_enabled = bool(lim.get("enabled", False)) and lim.get("mode") != "proposal_only"
     reasons = []
     if not dry_run:
         reasons.append("dry_run 非 true，自主通道关闭（真实资金模式）")
+    if not auto_enabled:
+        reasons.append("policy.autoapply 当前处于 proposal_only / enabled=false（仅提案，不自动改参）")
     if pending:
         reasons.append("有在途候选，等 ft-daily 的 autoapply 处理")
     if n24 >= _max_submits_24h():
@@ -216,7 +237,7 @@ def main():
         if not ev:
             reasons.append("reports 下没有任何 calib_blend / param_eval 证据")
         elif not fresh_ok:
-            newest = max(ev, key=lambda e: (e["age_days"] if e["age_days"] is not None else 1e9))
+            newest = min(ev, key=lambda e: (e["age_days"] if e["age_days"] is not None else 1e9))
             age_txt = ("%.2f 天前" % newest["age_days"]) if newest["age_days"] is not None else "时间未知"
             reasons.append("无新鲜可用证据（policy 允许 verdict=%s；最近 %s：verdict=%s，%s%s）"
                            % ("/".join(allowed), newest["file"], newest["verdict"], age_txt,
@@ -227,10 +248,10 @@ def main():
     doc = {
         "generated_at": iso_now(),
         "dry_run": dry_run,
-        "channel_open": bool(dry_run),
+        "channel_open": bool(dry_run and auto_enabled),
         "pending_candidate": pending,
         "submits_24h": n24,
-        "can_submit_now": bool(dry_run and not pending and n24 < _max_submits_24h() and actionable),
+        "can_submit_now": bool(dry_run and auto_enabled and not pending and n24 < _max_submits_24h() and actionable),
         "actionable_evidence": actionable,
         "evidence": ev,
         "why_not": reasons,

@@ -42,14 +42,15 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 MANIFEST = os.path.join(ROOT, "deploy", "manifest.json")
 
 # docs/ 只存过程证据与归档件，其中的 .py 从不是部署资产，不纳入孤儿扫描
-SKIP_DIRS = {".git", "orbital", "node_modules", "__pycache__", ".tmp", ".dsh-ops", "docs"}
+SKIP_DIRS = {".git", "orbital", "node_modules", "__pycache__", ".tmp", ".dsh-ops", "docs",
+             ".venv", ".pytest_cache", ".ruff_cache"}
 TEXT_EXTS = (".py", ".sh", ".json", ".md", ".service", ".timer", ".path", ".bat",
              ".mjs", ".html", ".yml", ".yaml", ".logrotate", ".txt")
 # 由入口脚本/单元显式执行或 import 的「执行面」文件
 ENTRY_FILES = (
     "deploy/ops/cycle.sh", "deploy/ops/daily_chain.sh", "deploy/ops/ctl.sh",
-    "deploy/ops/backup_chain.sh", "deploy/ops/opsh/op.sh", "deploy/ops/bt_run.sh",
-    "deploy/ops/heartbeat.sh", "deploy/ops/halt_reset.sh", "deploy/ops/ttl_resume_kill.sh",
+    "deploy/ops/backup_chain.sh", "deploy/ops/pulse.sh", "deploy/ops/opsh/op.sh", "deploy/ops/bt_run.sh",
+    "deploy/ops/__main__.py", "deploy/ops/heartbeat.sh", "deploy/ops/halt_reset.sh", "deploy/ops/ttl_resume_kill.sh",
     "deploy/ops/warp_watchdog.sh", "deploy/ops/opverbs.py", "deploy/ops/opbus.py",
     "deploy/intel/run_daily.sh", "deploy/backup/nightly.sh", "deploy/backup/intel_daily.sh",
     "deploy/backup/primary-watch.sh", "deploy/backup/ft-notify.sh", "deploy/backup/ft-notify-file.sh",
@@ -96,22 +97,26 @@ def is_repo_only(rel: str) -> bool:
 
 
 def py_imports(rel: str) -> tuple[set[str], set[str]]:
-    """返回 (stdlib/第三方模块集合, 本地模块名集合)。本地解析在调用方做。"""
+    """返回 (模块名集合, ImportFrom 导入项集合)。本地解析在调用方做。"""
     src = read(os.path.join(ROOT, rel))
     mods: set[str] = set()
+    from_names: set[str] = set()
     try:
         tree = ast.parse(src)
     except SyntaxError:
-        return mods, set()
+        return mods, from_names
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for a in node.names:
                 mods.add(a.name.split(".")[0])
                 mods.add(a.name.split(".")[-1])   # import lib.common → 也登记 common
-        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-            mods.add(node.module.split(".")[0])
-            mods.add(node.module.split(".")[-1])  # from lib.common import X → 也登记 common
-    return mods, set()
+        elif isinstance(node, ast.ImportFrom):
+            if node.module:
+                mods.add(node.module.split(".")[0])
+                mods.add(node.module.split(".")[-1])  # from lib.common import X → 也登记 common
+            for a in node.names:
+                from_names.add(a.name.split(".")[0])
+    return mods, from_names
 
 
 def main() -> int:
@@ -170,8 +175,8 @@ def main() -> int:
     imported_by: dict[str, set[str]] = {}
     third_party: dict[str, int] = {}
     for f in py_files:
-        mods, _ = py_imports(f)
-        local = {mod_to_file[m] for m in mods if m in mod_to_file and mod_to_file[m] != f}
+        mods, from_names = py_imports(f)
+        local = {mod_to_file[m] for m in (mods | from_names) if m in mod_to_file and mod_to_file[m] != f}
         imports_of[f] = local
         for t in local:
             imported_by.setdefault(t, set()).add(f)
@@ -196,7 +201,7 @@ def main() -> int:
         if "/lib/" in s:  # 共享层是库，本来就没有调用入口
             continue
         base = os.path.basename(s)
-        if base in MANUAL_ONLY or base in exec_refs or s in imported_by:
+        if base in MANUAL_ONLY or base in exec_refs or s in imported_by or base in ("__init__.py", "__main__.py"):
             continue
         warnings.append({"code": "W1", "msg": "已部署但无调用入口（疑似死投放）", "detail": s})
 

@@ -24,8 +24,12 @@ def now_iso():
 def main(argv):
     outcome = ""
     positional = []
+    after_dash = False
     for a in argv:
-        if a.startswith("--outcome="):
+        if not after_dash and a == "--":
+            after_dash = True
+            continue
+        if not after_dash and a.startswith("--outcome="):
             outcome = a.split("=", 1)[1]
         else:
             positional.append(a)

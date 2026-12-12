@@ -57,4 +57,10 @@ python3 /root/.hermes/skills/ops/astrolabe-qa/scripts/query.py all
 
 ## References
 
-- `references/opbus.md` — op.sh 动词清单、参数硬约束、WRITE/READ 分工、三个判读陷阱（candle_age 口径、rc=1 不等于故障、offsite rc=1）。
+按需加载对应文档（禁止一股脑全读）：
+
+- `references/opbus.md` — `op.sh` 动词清单、参数硬约束、READ/WRITE 分工、三个判读陷阱。
+- `references/autonomy.md` — STANDING MANDATE 边界、7 类升级事故、`ctl.kill` 四谓词、`bt.run`、`gate.set`、`auto.candidate` 硬判据与 `selfcfg.py` 回滚。
+- `references/reporting-and-farm.md` — 推送纪律、晨报口径、农场 `farm/staging/` 提案 schema 与情报 `measurement_only` 规则。
+- `references/system-map.md` — 三机架构、`reports/` 路径清单、沙箱不可见路径、回测与台账判读基线。
+- `references/lessons.md` — cron BLOCKED 禁令、百万 token 教训、A1 波动率反证与数据加载校验教训。

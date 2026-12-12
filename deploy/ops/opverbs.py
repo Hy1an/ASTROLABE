@@ -56,6 +56,10 @@ NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,63}$")
 class ArgError(ValueError):
     pass
 
+
+class L1Error(ArgError):
+    pass
+
 def _int_arg(args, key, default, lo, hi):
     v = args.get(key, default)
     if isinstance(v, bool) or not isinstance(v, int):
@@ -120,9 +124,28 @@ def b_ctl_resume(a):
     _reason(a)
     return ["sh", os.path.join(OPS, "ctl.sh"), "resume", "hermes-opbus"]
 
+def _cron_name(args):
+    name = str(args.get("name") or "").strip()
+    if not re.match(r"^(hermes-|astrolabe-research-)[a-z0-9-]{1,40}$", name) or not re.match(
+        r"^[a-z0-9][a-z0-9-]{2,48}$", name
+    ):
+        raise ArgError("name 须以 hermes- 或 astrolabe-research- 开头且仅含小写字母/数字/连字符")
+    return name
+
+
+def _cron_expr(args):
+    expr = str(args.get("expr") or "").strip()
+    fields = expr.split()
+    if len(fields) != 5:
+        raise ArgError("expr 必须是 5 段 cron 表达式")
+    if fields[0] == "*":
+        raise ArgError("expr 分钟段不得为 *（最小周期 60 分钟）")
+    return expr
+
+
 def b_gate_set(a):
     """AUTONOMY-7：证据闸门。只允许 3..5（收紧）；value>3 必须带可核查证据。
-    由 evidence_gate.py 在主机侧再校验一次并 arm 6h TTL 自动回落 3。"""
+    由 evidence_gate.py 在主机侧再校验一次并 arm 12h TTL（policy 可配）自动回落 3。"""
     reason = _reason(a)
     v = _int_arg(a, "value", 3, 3, 5)
     if v > 3:
@@ -130,8 +153,8 @@ def b_gate_set(a):
         if len(ev) < 12:
             raise ArgError("evidence 必填且至少 12 字（写清可核查来源，不能空话）")
         return [PY, os.path.join(OPS, "evidence_gate.py"),
-                str(v), ev[:400], reason]
-    return [PY, os.path.join(OPS, "evidence_gate.py"), "3",
+                "--", str(v), ev[:400], reason]
+    return [PY, os.path.join(OPS, "evidence_gate.py"), "--", "3",
             "baseline restore (pre-registered)", reason]
 
 AUTO_CAND_RE = re.compile(r"^auto-[a-z0-9][a-z0-9_-]{0,63}\.json$")
@@ -142,7 +165,7 @@ def b_auto_candidate(a):
     name = str(a.get("name") or "").strip()
     if not AUTO_CAND_RE.match(name):
         raise ArgError("name 须形如 auto-<小写id>.json（staging 文件名）")
-    return [PY, os.path.join(OPS, "autonomy_candidate.py"), name, reason]
+    return [PY, os.path.join(OPS, "autonomy_candidate.py"), "--", name, reason]
 
 def b_farm_collect(a):
     return [PY, os.path.join(OPS, "farm_collect.py")]
@@ -182,11 +205,11 @@ def b_propose_change(a):
     detail = str(a.get("detail") or "").strip()
     evidence = str(a.get("evidence") or "").strip()
     argv = [PY, os.path.join(OPS, "proposal.py"), "add",
-            "--kind", kind, "--title", title[:120], "--why", why,"--actor", "hermes"]
+            "--kind=" + kind, "--title=" + title[:120], "--why=" + why, "--actor=hermes"]
     if detail:
-        argv += ["--detail", detail[:600]]
+        argv.append("--detail=" + detail[:600])
     if evidence:
-        argv += ["--evidence", evidence[:400]]
+        argv.append("--evidence=" + evidence[:400])
     return argv
 
 def b_evidence_refresh(a):
@@ -206,69 +229,62 @@ def b_auto_apply(a):
 
 def b_kill(a):
     """紧急刹车（有条件放权）：四条硬谓词由主机侧现算，Hermes 只能请求不能决定。"""
-    return [PY, os.path.join(OPS, "kill_guard.py"), "--reason", _reason(a)]
+    return [PY, os.path.join(OPS, "kill_guard.py"), "--reason=" + _reason(a)]
 
 def b_bt_run(a):
     """即时回测（只读计算）：固定 25 对白名单，结果写 reports/farm/ad-hoc。"""
-    strat = str(a.get("strategy") or "EmaBreakout")
+    strat = str(a.get("strategy") or "EmaBreakoutBreadth")
     name = strat if strat.endswith(".py") else strat + ".py"
     if not re.match(r"^[A-Za-z][A-Za-z0-9_]{2,48}\.py$", name):
         raise ArgError("strategy 名非法")
     base = name[:-3]
-    if base != "EmaBreakout":
+    is_deployed = (
+        base in ("EmaBreakout", "EmaBreakoutBreadth")
+        or os.path.isfile(os.path.join(APP, "user_data/strategies", name))
+    )
+    if not is_deployed:
         if not os.path.isfile(os.path.join("/srv/ft-dryrun/farm/staging_strategies", name)):
-            raise ArgError("变体不存在于 staging_strategies：%s" % name)
+            raise ArgError("策略不存在于 user_data/strategies 或 staging_strategies：%s" % name)
     tr = str(a.get("timerange") or "")
     if not re.match(r"^\d{8}-(\d{8})?$", tr):
         raise ArgError("timerange 需形如 20260101- 或 20260101-20261120")
     argv = ["sh", os.path.join(OPS, "bt_run.sh"), base, tr]
-    if base != "EmaBreakout":
+    if not is_deployed:
         argv.append("variant")
     return argv
 
-def _write_tmp(name, content):
-    """把文本落到 opbus 暂存区，交给 selfcfg 读取（避免 argv 里塞长文本）。"""
-    d = "/srv/ft-dryrun/opbus"
-    os.makedirs(d, exist_ok=True)
-    path = os.path.join(d, name)
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(content)
-    os.chmod(path, 0o600)
-    return path
-
 def b_self_soul_append(a):
-    """追加一段 SOUL（只允许纯追加；红线块被改会被 selfcfg 拒绝）。"""
+    """追加一段 SOUL（只允许纯追加；红线块被改会被 selfcfg 拒绝；不在 validate 阶段写盘）。"""
     text = str(a.get("text") or "")
     if len(text.strip()) < 20:
         raise ArgError("text 太短（≥20 字，写清这条规则想让未来的你做什么）")
     if len(text) > 8000:
         raise ArgError("text 过长（≤8000 字）")
-    p = _write_tmp("soul_append.txt", text)
     return [PY, os.path.join(OPS, "selfcfg.py"), "soul.append",
-            "--text-file", p, "--why", _reason(a)]
+            "--text=" + text, "--why=" + _reason(a)]
 
 def b_self_cron_add(a):
     """新建自有 cron（只能 hermes-/astrolabe-research- 前缀，deliver 只能 local）。"""
-    name = str(a.get("name") or "")
-    expr = str(a.get("expr") or "")
+    name = _cron_name(a)
+    expr = _cron_expr(a)
     prompt = str(a.get("prompt") or "")
     if len(prompt.strip()) < 20:
         raise ArgError("prompt 太短（≥20 字）")
     if len(prompt) > 4000:
         raise ArgError("prompt 过长（≤4000 字）")
-    p = _write_tmp("cron_prompt.txt", prompt)
     return [PY, os.path.join(OPS, "selfcfg.py"), "cron.add",
-            "--name", name, "--expr", expr, "--prompt-file", p,
-            "--why", _reason(a)]
+            "--name=" + name, "--expr=" + expr, "--prompt=" + prompt,
+            "--why=" + _reason(a)]
 
 def b_self_cron_edit(a):
-    name = str(a.get("name") or "")
+    name = _cron_name(a)
     prompt = str(a.get("prompt") or "")
     if len(prompt.strip()) < 20:
         raise ArgError("prompt 太短（≥20 字）")
-    p = _write_tmp("cron_prompt.txt", prompt)
+    if len(prompt) > 4000:
+        raise ArgError("prompt 过长（≤4000 字）")
     return [PY, os.path.join(OPS, "selfcfg.py"), "cron.edit",
-            "--name", name, "--prompt-file", p, "--why", _reason(a)]
+            "--name=" + name, "--prompt=" + prompt, "--why=" + _reason(a)]
 
 def b_research_pack(a):
     return [PY, os.path.join(OPS, "research_loop.py")]
@@ -280,10 +296,11 @@ def b_decide_log(a):
         raise ArgError("action 必填且只能是小写字母/数字/._-")
     if len(why) < 4:
         raise ArgError("why 必填且至少 4 字（会进决策日志与晨报）")
-    argv = [PY, os.path.join(OPS, "decide_log.py"), action, why[:400]]
+    argv = [PY, os.path.join(OPS, "decide_log.py")]
     outcome = str(a.get("outcome") or "").strip()
     if outcome:
         argv.append("--outcome=" + outcome[:200])
+    argv.extend(["--", action, why[:400]])
     return argv
 
 def b_decisions(a):
@@ -314,7 +331,7 @@ VERBS = {
     "ctl.pause":    {"risk": WRITE, "build": b_ctl_pause,  "timeout": 60, "doc": "暂停入场（可逆，args.reason）", "rate": True},
     "ctl.resume":   {"risk": WRITE, "build": b_ctl_resume, "timeout": 60, "doc": "恢复入场（可逆，args.reason）", "rate": True},
     "gate.set":     {"risk": WRITE, "build": b_gate_set,   "timeout": 20,
-                     "doc": "按证据收紧广度闸门到 3..5（只收紧不放宽；value>3 需 args.evidence/reason；6h 自动回落 3）", "rate": True},
+                     "doc": "按证据收紧广度闸门到 3..5（只收紧不放宽；value>3 需 args.evidence/reason；12h 自动回落 3）", "rate": True},
     "farm.collect": {"risk": WRITE, "build": b_farm_collect,"timeout": 120, "doc": "归档农场结果（幂等）", "rate": True},
     "auto.candidate": {"risk": WRITE, "build": b_auto_candidate, "timeout": 30,
                        "doc": "自主提交参数候选（args.name=staging/auto-*.json）：经 autoapply 硬判据"
@@ -350,7 +367,7 @@ VERBS = {
     "research.pack":    {"risk": READ, "build": b_research_pack, "timeout": 120,
                          "doc": "生成/刷新每周研究复盘包 reports/research_pack.json（只读汇总 + 红线清单 + DSR 成本）"},
     "decide.log":   {"risk": WRITE, "build": b_decide_log, "timeout": 20,
-                     "doc": "记录一条自主决策（args.action/why/outcome）——扩权的前提是留痕", "rate": True},
+                     "doc": "记录一条自主决策（args.action/why/outcome）——扩权的前提是留痕", "rate": False},
     "auto.apply":   {"risk": WRITE, "build": b_auto_apply, "timeout": 300,
                      "doc": "跑一次自动应用（读 reports/autoapply_candidate.json；证据门槛/每日上限由"
                             " policy/autonomy.json 决定，硬判据仍在主机侧；无候选时空跑 rc=0）",
@@ -382,8 +399,8 @@ try:
     _rate = _policy.opbus()
 except Exception:  # noqa: BLE001  policy 不可用时保持旧口径
     _rate = {}
-RATE_MAX_PER_HOUR = int(_rate.get("rate_max_per_hour") or 12)
-RATE_MIN_GAP_SEC = int(_rate.get("rate_min_gap_sec") or 30)
+RATE_MAX_PER_HOUR = int(12 if _rate.get("rate_max_per_hour") is None else _rate["rate_max_per_hour"])
+RATE_MIN_GAP_SEC = int(30 if _rate.get("rate_min_gap_sec") is None else _rate["rate_min_gap_sec"])
 
 def catalog_text():
     """给 Hermes 看的动词清单（README 由 opbus.py --catalog 输出）。"""
@@ -401,8 +418,13 @@ def validate(req):
     if not isinstance(verb, str) or verb not in VERBS:
         raise ArgError("未知动词 %r（--catalog 查看清单）" % (verb,))
     d = VERBS[verb]
-    if d["risk"] == L1:
-        raise ArgError("L1 动作不允许 Hermes 执行：%s（需人工）" % verb)
+    if "_policy" in globals():
+        locks = _policy.hard_locks()
+        ai_forbidden = set(locks.get("ai_forbidden_verbs") or ()) | set(locks.get("human_only_verbs") or ())
+    else:
+        ai_forbidden = set()
+    if d["risk"] == L1 or verb in ai_forbidden:
+        raise L1Error("L1 动作不允许 Hermes 执行：%s（需人工）" % verb)
     args = req.get("args") or {}
     if not isinstance(args, dict):
         raise ArgError("args 必须是对象")

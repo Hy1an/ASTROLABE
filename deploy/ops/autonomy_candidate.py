@@ -73,10 +73,13 @@ def last_accept_ts():
     return 0.0
 
 def main():
-    if len(sys.argv) != 3:
+    args = sys.argv[1:]
+    if args and args[0] == "--":
+        args = args[1:]
+    if len(args) != 2:
         print("用法: autonomy_candidate.py <staging 文件名> <reason>")
         return 2
-    name, reason = sys.argv[1].strip(), sys.argv[2].strip()
+    name, reason = args[0].strip(), args[1].strip()
     if len(reason) < 4:
         audit({"result": "rejected", "why": "reason 太短", "name": name})
         print("拒绝：reason 至少 4 字")
@@ -99,17 +102,24 @@ def main():
         return 2
     cand.setdefault("proposer", "hermes")
     cand["submitted_via"] = "autonomy_candidate/opbus"
-    ev_path = str(cand.get("evidence") or "")
-    if not ev_path.startswith(REPORTS + "/") or ".." in ev_path:
-        audit({"result": "rejected", "why": "evidence 路径非法: %r" % ev_path, "name": name})
-        print("拒绝：evidence 必须是 reports/ 下的绝对路径")
+    ev_raw = str(cand.get("evidence") or "")
+    real_rep = os.path.realpath(REPORTS)
+    real_ev = os.path.realpath(ev_raw)
+    try:
+        ev_inside = os.path.commonpath([real_rep, real_ev]) == real_rep and real_ev != real_rep
+    except ValueError:
+        ev_inside = False
+    if os.path.islink(ev_raw) or not ev_inside:
+        audit({"result": "rejected", "why": "evidence 路径非法: %r" % ev_raw, "name": name})
+        print("拒绝：evidence 必须是 reports/ 下的真实常规文件")
         return 2
+    ev_path = real_ev
     try:
         with open(ev_path, encoding="utf-8") as fh:
             ev = json.load(fh)
     except Exception as exc:
         audit({"result": "rejected", "why": "evidence 读取失败: %s" % exc, "name": name})
-        print("拒绝：读不到证据 %s（%s）" % (ev_path, exc))
+        print("拒绝：读不到证据 %s（%s）" % (ev_raw, exc))
         return 2
     try:
         with open(LEDGER, encoding="utf-8") as fh:

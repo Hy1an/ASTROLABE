@@ -1,4 +1,6 @@
+// @ts-check
 //  Accessible Copy Button (Invoker Command + Fallback)
+/** @type {WeakMap<Element, ReturnType<typeof setTimeout>>} */
 const _copyTimers = new WeakMap();
 function _legacyCopy(text) {
   const field = Object.assign(document.createElement('textarea'), { value: text });
@@ -36,19 +38,24 @@ async function _copyFromTarget(button, target) {
   }
 }
 if ('CommandEvent' in window) {
-  document.addEventListener('command', (event) => {
+  document.addEventListener('command', (/** @type {any} */ event) => {
     if (event.command === '--copy') _copyFromTarget(event.source, event.target);
   }, true);
 } else {
   document.addEventListener('click', (event) => {
-    const button = event.target.closest('button[command="--copy"]');
+    const targetEl = event.target instanceof Element ? event.target : null;
+    const button = targetEl?.closest('button[command="--copy"]');
     if (!button) return;
-    const target = document.getElementById(button.getAttribute('commandfor'));
+    const target = document.getElementById(button.getAttribute('commandfor') || '');
     if (target) _copyFromTarget(button, target);
   });
 }
 
-//  Render: Risk & System Spec
+/**
+ * 渲染风控水位、冻结校验、P5 验收与农场提案面板。
+ * @param {AstrolabeStatus | null} status
+ * @returns {void}
+ */
 function renderRisk(status) {
   const risk = status?.risk || {};
   const freeze = status?.freeze || {};
@@ -330,7 +337,11 @@ function renderRisk(status) {
   }
 }
 
-//  Render: Decisions
+/**
+ * 渲染 AI 决策台账列表（支持状态筛选与连续 skip 折叠）。
+ * @param {DecisionItem[] | null} decisions
+ * @returns {void}
+ */
 function renderDecisions(decisions) {
   const el = document.getElementById('decisions-list');
   const sumBadge = document.getElementById('decision-summary-badge');
@@ -346,8 +357,8 @@ function renderDecisions(decisions) {
     return;
   }
 
-  const filterStatus = document.getElementById('decision-filter-status')?.value || 'all';
-  const dedup = document.getElementById('decision-dedup')?.checked ?? true;
+  const filterStatus = /** @type {HTMLSelectElement | null} */ (document.getElementById('decision-filter-status'))?.value || 'all';
+  const dedup = /** @type {HTMLInputElement | null} */ (document.getElementById('decision-dedup'))?.checked ?? true;
   let list = raw.filter(d => filterStatus === 'all' ? true : (d.status || 'skipped') === filterStatus);
   if (!list.length) {
     el.innerHTML = '<div class="muted" style="padding:24px;text-align:center">当前筛选条件下暂无决策记录</div>';
@@ -411,7 +422,7 @@ function syncIntelToggleBtn() {
   const btn = document.getElementById('intel-toggle-all');
   const acc = document.getElementById('intel-accordion');
   if (!btn || !acc) return;
-  const items = acc.querySelectorAll(':scope > details.intel-card');
+  const items = /** @type {NodeListOf<HTMLDetailsElement>} */ (acc.querySelectorAll(':scope > details.intel-card'));
   const allOpen = items.length > 0 && Array.prototype.every.call(items, d => d.open);
   btn.setAttribute('aria-expanded', String(allOpen));
   btn.textContent = allOpen ? '全部折叠' : '全部展开';
@@ -421,13 +432,18 @@ function toggleAllIntel() {
   const btn = document.getElementById('intel-toggle-all');
   if (!acc || !btn) return;
   const expand = btn.getAttribute('aria-expanded') !== 'true';
-  acc.querySelectorAll(':scope > details.intel-card').forEach(d => { d.open = expand; });
+  /** @type {NodeListOf<HTMLDetailsElement>} */ (acc.querySelectorAll(':scope > details.intel-card')).forEach(d => { d.open = expand; });
   syncIntelToggleBtn();
 }
 document.addEventListener('toggle', (event) => {
-  if (event.target?.matches?.('#intel-accordion > details.intel-card')) syncIntelToggleBtn();
+  if (event.target instanceof Element && event.target.matches('#intel-accordion > details.intel-card')) syncIntelToggleBtn();
 }, { capture: true });
 
+/**
+ * 渲染情报快报手风琴列表。
+ * @param {IntelItem[] | null} intel
+ * @returns {void}
+ */
 function renderIntel(intel) {
   const el = document.getElementById('intel-list');
   if (!el) return;
@@ -462,6 +478,11 @@ function renderIntel(intel) {
   syncIntelToggleBtn();
 }
 
+/**
+ * 渲染 ft-agent 巡检报告 Markdown。
+ * @param {string | undefined} content
+ * @returns {void}
+ */
 function renderAgent(content) {
   const el = document.getElementById('agent-content');
   if (!el) return;
@@ -476,6 +497,11 @@ function renderAgent(content) {
 }
 
 //  Render: Alerts
+/**
+ * 归一化系统告警等级。
+ * @param {AlertItem} a
+ * @returns {'error' | 'warn' | 'info'}
+ */
 function resolveAlertLevel(a) {
   const raw = (a.level || a.severity || '').toLowerCase();
   if (raw.includes('err') || raw.includes('crit') || raw.includes('fatal')) return 'error';
@@ -487,12 +513,17 @@ function resolveAlertLevel(a) {
   return 'info';
 }
 
+/**
+ * 渲染告警列表与角标计数。
+ * @param {AlertItem[]} alerts
+ * @returns {void}
+ */
 function renderAlerts(alerts) {
   gAlertsRaw = alerts || [];
   const list = document.getElementById('alerts-list');
   const badge = document.getElementById('alert-count-badge');
   const countEl = document.getElementById('alert-count');
-  const filterLvl = document.getElementById('alert-filter-lvl')?.value || 'all';
+  const filterLvl = /** @type {HTMLSelectElement | null} */ (document.getElementById('alert-filter-lvl'))?.value || 'all';
 
   let filtered = gAlertsRaw.filter(a => {
     if (filterLvl === 'all') return true;
@@ -506,7 +537,7 @@ function renderAlerts(alerts) {
       return lv === 'error' || lv === 'warn';
     }).length;
     if (critCount > 0) {
-      badge.textContent = critCount;
+      badge.textContent = String(critCount);
       badge.style.display = 'inline-flex';
     } else {
       badge.style.display = 'none';

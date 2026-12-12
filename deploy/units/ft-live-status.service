@@ -1,8 +1,0 @@
-[Unit]
-Description=freqtrade 只读状态快照（供判读层，5 分钟）
-After=network-online.target docker.service
-
-[Service]
-Type=oneshot
-ExecStart=/usr/bin/python3 /srv/ft-dryrun/ops/live_status.py
-TimeoutStartSec=60

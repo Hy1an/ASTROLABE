@@ -30,6 +30,7 @@ step replica-guard /usr/bin/python3 /srv/ft-dryrun/ops/replica_guard.py
 step disk-guard    /usr/bin/python3 /srv/ft-dryrun/ops/disk_guard.py
 step host-snapshot /usr/bin/python3 /srv/ft-dryrun/ops/host_snapshot.py
 step p5-watch      /usr/bin/python3 /srv/ft-dryrun/ops/p5_watch.py
+step contract-check /usr/bin/python3 /srv/ft-dryrun/ops/contract_check.py --alert --soft
 step alert-drain   /usr/bin/python3 /srv/ft-dryrun/ops/alert.py --drain
 LOG "cycle done (worst rc=$WORST)"
 exit "$WORST"

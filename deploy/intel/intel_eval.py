@@ -14,10 +14,9 @@
 import argparse
 import json
 import os
-import re
 import time
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime
 
 OKX = "https://www.okx.com/api/v5/market/history-candles"
 UA = "Mozilla/5.0 (compatible; intel-eval/1.0)"

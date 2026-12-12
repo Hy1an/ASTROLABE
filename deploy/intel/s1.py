@@ -7,7 +7,12 @@ L3 摘要  (实体, UTC 日) 分桶 → 桶内按重要性取前 3 → 全局取
 
 重要性只用于排版排序，不产生任何被策略代码消费的信号。
 """
-import argparse, hashlib, json, math, os, re
+import argparse
+import hashlib
+import json
+import math
+import os
+import re
 from datetime import datetime, timedelta, timezone
 
 # 必须在 transformers / huggingface_hub 首次导入之前设置：这些库在 import 时就把

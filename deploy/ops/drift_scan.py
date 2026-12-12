@@ -16,7 +16,6 @@ import gzip
 import json
 import os
 import random
-import sys
 
 FT = "/srv/ft-dryrun"
 SRC = FT + "/reports/signal_ledger_trades.jsonl.gz"

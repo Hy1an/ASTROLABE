@@ -400,6 +400,27 @@
       "owner": "root:root"
     },
     {
+      "src": "deploy/tests/test_webui_modules.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/tests/test_webui_modules.py",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/tests/test_ops_cli_and_split.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/tests/test_ops_cli_and_split.py",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/tests/test_change_safety.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/tests/test_change_safety.py",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
       "src": "deploy/tests/test_trade_review.py",
       "node": "primary",
       "dest": "/srv/ft-dryrun/ops/tests/test_trade_review.py",
@@ -786,16 +807,23 @@
       "owner": "root:root"
     },
     {
-      "src": "deploy/units/ft-hermes-wake.service",
+      "src": "deploy/ops/pulse.sh",
       "node": "primary",
-      "dest": "/etc/systemd/system/ft-hermes-wake.service",
+      "dest": "/srv/ft-dryrun/ops/pulse.sh",
+      "mode": "0755",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/units/ft-pulse.service",
+      "node": "primary",
+      "dest": "/etc/systemd/system/ft-pulse.service",
       "mode": "0644",
       "owner": "root:root"
     },
     {
-      "src": "deploy/units/ft-hermes-wake.timer",
+      "src": "deploy/units/ft-pulse.timer",
       "node": "primary",
-      "dest": "/etc/systemd/system/ft-hermes-wake.timer",
+      "dest": "/etc/systemd/system/ft-pulse.timer",
       "mode": "0644",
       "owner": "root:root"
     },
@@ -926,6 +954,34 @@
       "owner": "root:root"
     },
     {
+      "src": "deploy/hermes/skills/ops/astrolabe-qa/references/autonomy.md",
+      "node": "primary",
+      "dest": "/root/.hermes/skills/ops/astrolabe-qa/references/autonomy.md",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/hermes/skills/ops/astrolabe-qa/references/reporting-and-farm.md",
+      "node": "primary",
+      "dest": "/root/.hermes/skills/ops/astrolabe-qa/references/reporting-and-farm.md",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/hermes/skills/ops/astrolabe-qa/references/system-map.md",
+      "node": "primary",
+      "dest": "/root/.hermes/skills/ops/astrolabe-qa/references/system-map.md",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/hermes/skills/ops/astrolabe-qa/references/lessons.md",
+      "node": "primary",
+      "dest": "/root/.hermes/skills/ops/astrolabe-qa/references/lessons.md",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
       "src": "deploy/hermes/skills/ops/astrolabe-qa/scripts/query.py",
       "node": "primary",
       "dest": "/root/.hermes/skills/ops/astrolabe-qa/scripts/query.py",
@@ -950,6 +1006,71 @@
       "src": "deploy/units/ft-weekly-pack.timer",
       "node": "primary",
       "dest": "/etc/systemd/system/ft-weekly-pack.timer",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/ops/__init__.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/__init__.py",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/ops/__main__.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/__main__.py",
+      "mode": "0755",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/ops/risk/__init__.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/risk/__init__.py",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/ops/risk/agent_rules.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/risk/agent_rules.py",
+      "mode": "0644",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "deploy/ops/risk/ledger_calc.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/risk/ledger_calc.py",
+      "mode": "0644",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "deploy/ops/farm/__init__.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/farm/__init__.py",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/ops/bus/__init__.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/bus/__init__.py",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/ops/reporting/__init__.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/reporting/__init__.py",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/ops/sync/__init__.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/sync/__init__.py",
       "mode": "0644",
       "owner": "root:root"
     },
@@ -1027,20 +1148,6 @@
       "owner": "root:root"
     },
     {
-      "src": "deploy/units/ft-live-status.service",
-      "node": "primary",
-      "dest": "/etc/systemd/system/ft-live-status.service",
-      "mode": "0644",
-      "owner": "root:root"
-    },
-    {
-      "src": "deploy/units/ft-live-status.timer",
-      "node": "primary",
-      "dest": "/etc/systemd/system/ft-live-status.timer",
-      "mode": "0644",
-      "owner": "root:root"
-    },
-    {
       "src": "deploy/ops/tg_probe.py",
       "node": "primary",
       "dest": "/srv/ft-dryrun/ops/tg_probe.py",
@@ -1069,20 +1176,6 @@
       "owner": "root:root"
     },
     {
-      "src": "deploy/units/ft-budget-guard.service",
-      "node": "primary",
-      "dest": "/etc/systemd/system/ft-budget-guard.service",
-      "mode": "0644",
-      "owner": "root:root"
-    },
-    {
-      "src": "deploy/units/ft-budget-guard.timer",
-      "node": "primary",
-      "dest": "/etc/systemd/system/ft-budget-guard.timer",
-      "mode": "0644",
-      "owner": "root:root"
-    },
-    {
       "src": "deploy/units/ft-brief-refresh.service",
       "node": "primary",
       "dest": "/etc/systemd/system/ft-brief-refresh.service",
@@ -1093,20 +1186,6 @@
       "src": "deploy/units/ft-brief-refresh.timer",
       "node": "primary",
       "dest": "/etc/systemd/system/ft-brief-refresh.timer",
-      "mode": "0644",
-      "owner": "root:root"
-    },
-    {
-      "src": "deploy/units/ft-contract-check.service",
-      "node": "primary",
-      "dest": "/etc/systemd/system/ft-contract-check.service",
-      "mode": "0644",
-      "owner": "root:root"
-    },
-    {
-      "src": "deploy/units/ft-contract-check.timer",
-      "node": "primary",
-      "dest": "/etc/systemd/system/ft-contract-check.timer",
       "mode": "0644",
       "owner": "root:root"
     },

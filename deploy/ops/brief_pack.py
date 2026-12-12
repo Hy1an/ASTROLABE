@@ -174,7 +174,7 @@ def _live():
     """freqtrade REST 的只读快照（ops/live_status.py 每 5 分钟刷新）。"""
     doc = packs.load_json(packs.LIVE_STATUS)
     if not doc:
-        return {"ok": False, "error": "live_status.json 不存在（ft-live-status.timer 未运行？）"}
+        return {"ok": False, "error": "live_status.json 不存在（ft-pulse.timer 未运行？）"}
     age = packs.age_seconds(packs.LIVE_STATUS)
     age_min = None if age is None else round(age / 60.0, 1)
     out = {"ok": doc.get("ok"), "as_of": doc.get("as_of"), "age_min": age_min,
@@ -445,7 +445,7 @@ def collect():
     if not live.get("ok"):
         action.append("实时状态不可用：%s" % live.get("error"))
     elif (live.get("age_min") or 0) > 20:
-        action.append("实时状态 %.0f 分钟未刷新（ft-live-status.timer）" % live["age_min"])
+        action.append("实时状态 %.0f 分钟未刷新（ft-pulse.timer）" % live["age_min"])
     ct = pack["contract"]
     if ct.get("violations_24h"):
         action.append("数据契约违约 %d 处：%s" % (ct["violations_24h"], "；".join(ct.get("recent") or [])))

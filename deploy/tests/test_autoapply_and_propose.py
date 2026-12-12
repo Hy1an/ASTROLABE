@@ -2,7 +2,6 @@
 """test_autoapply_and_propose.py —— autoapply 参数溯源门禁与 Hermes staging 隔离单测。"""
 import json
 import os
-import sys
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -56,7 +55,7 @@ class TestAutoapplyAndPropose(unittest.TestCase):
             "changes": {"STOPLOSS_PCT": 0.04},
         }
         # 1. calib_blend 无 target_params：拒绝借壳修改 STOPLOSS_PCT
-        ev_no_prov = {"kind": "calib_blend", "verdict": "skill", "generated_at": self._fresh_ts(1)}
+        ev_no_prov = {"kind": "calib_blend", "verdict": "skill", "dsr": 0.98, "generated_at": self._fresh_ts(1)}
         ok, why = autoapply.validate_candidate(cand, ev_no_prov, ledger_ok)
         self.assertFalse(ok)
         self.assertIn("target_params", why)
@@ -65,6 +64,7 @@ class TestAutoapplyAndPropose(unittest.TestCase):
         ev_wrong_param = {
             "kind": "calib_blend",
             "verdict": "skill",
+            "dsr": 0.98,
             "generated_at": self._fresh_ts(1),
             "target_params": {"ATR_MULT": 2.0},
         }
@@ -75,6 +75,7 @@ class TestAutoapplyAndPropose(unittest.TestCase):
         ev_wrong_val = {
             "kind": "param_eval",
             "verdict": "skill",
+            "dsr": 0.98,
             "generated_at": self._fresh_ts(1),
             "target_params": {"STOPLOSS_PCT": 0.05},
         }
@@ -86,6 +87,7 @@ class TestAutoapplyAndPropose(unittest.TestCase):
         ev_stale = {
             "kind": "param_eval",
             "verdict": "skill",
+            "dsr": 0.98,
             "generated_at": self._fresh_ts(stale_days),
             "target_params": {"STOPLOSS_PCT": 0.04},
         }
@@ -97,6 +99,7 @@ class TestAutoapplyAndPropose(unittest.TestCase):
         ev_ok = {
             "kind": "param_eval",
             "verdict": "skill",
+            "dsr": 0.98,
             "generated_at": self._fresh_ts(1),
             "target_params": {"STOPLOSS_PCT": 0.04},
         }
@@ -300,6 +303,14 @@ class TestPhase3QuantGates(unittest.TestCase):
         ok, reason = aa.validate_candidate(base_cand, ev, ledger, now_ts=now_ts)
         self.assertTrue(ok)
         self.assertEqual(reason, "ok")
+
+        # 5) 安全边界：缺 dsr / NaN / 非数字 / sr_obs<=sr_0 / 未来时间戳 一律拒绝
+        ev_no_dsr = {k: v for k, v in ev.items() if k != "dsr"}
+        self.assertFalse(aa.validate_candidate(base_cand, ev_no_dsr, ledger, now_ts=now_ts)[0])
+        self.assertFalse(aa.validate_candidate(base_cand, dict(ev, dsr=float("nan")), ledger, now_ts=now_ts)[0])
+        self.assertFalse(aa.validate_candidate(base_cand, dict(ev, dsr="bad"), ledger, now_ts=now_ts)[0])
+        self.assertFalse(aa.validate_candidate(base_cand, dict(ev, sr_obs=0.10, sr_0=0.12), ledger, now_ts=now_ts)[0])
+        self.assertFalse(aa.validate_candidate(base_cand, dict(ev, generated_at="2099-01-01T00:00:00Z"), ledger, now_ts=now_ts)[0])
 
     def test_farm_propose_accepts_wfv(self):
         with tempfile.TemporaryDirectory() as tmp:

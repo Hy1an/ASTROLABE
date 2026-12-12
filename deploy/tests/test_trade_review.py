@@ -88,101 +88,114 @@ def lines():
     return [json.loads(x) for x in open(ledger, encoding="utf-8") if x.strip()]
 
 
-# 1. 空库
-build_db([], {})
-out = R.review_once(dry=False, verbose=False, db=DB)
-case("空库时 reviewed=0", out["reviewed"], 0)
-case("空库时无台账", len(lines()), 0)
+def run_all():
+    results.clear()
+    if os.path.exists(ledger):
+        os.remove(ledger)
 
-# 2. 正常止盈单 → pass + closed_as_planned，二次运行幂等跳过
-build_db([GOOD_TRADE], {1: GOOD_ORDERS})
-out = R.review_once(dry=False, verbose=False, db=DB)
-case("正常止盈单 reviewed=1", out["reviewed"], 1)
-case("正常止盈单 verdict=pass", out["details"][0]["verdict"], "pass")
-case("正常止盈单 choice=closed_as_planned", out["details"][0]["choice"], "closed_as_planned")
-rec1 = lines()[-1]
-case("落账 model=deterministic", rec1["model"], "deterministic")
-case("落账 status=evaluated", rec1["status"], "evaluated")
-case("落账 confidence=1.0", rec1["confidence"], 1.0)
-case("落账 applied=True", rec1["applied"], True)
+    # 1. 空库
+    build_db([], {})
+    out = R.review_once(dry=False, verbose=False, db=DB)
+    case("空库时 reviewed=0", out["reviewed"], 0)
+    case("空库时无台账", len(lines()), 0)
 
-out2 = R.review_once(dry=False, verbose=False, db=DB)
-case("已处理同一 trade_id 幂等跳过", out2["reviewed"], 0)
+    # 2. 正常止盈单 → pass + closed_as_planned，二次运行幂等跳过
+    build_db([GOOD_TRADE], {1: GOOD_ORDERS})
+    out = R.review_once(dry=False, verbose=False, db=DB)
+    case("正常止盈单 reviewed=1", out["reviewed"], 1)
+    case("正常止盈单 verdict=pass", out["details"][0]["verdict"], "pass")
+    case("正常止盈单 choice=closed_as_planned", out["details"][0]["choice"], "closed_as_planned")
+    rec1 = lines()[-1]
+    case("落账 model=deterministic", rec1["model"], "deterministic")
+    case("落账 status=evaluated", rec1["status"], "evaluated")
+    case("落账 confidence=1.0", rec1["confidence"], 1.0)
+    case("落账 applied=True", rec1["applied"], True)
 
-# 3. 无成交腿 = mismatch
-NOTRADE = (2, "ETH/USDT", 0, 100.0, 105.0, 0.04, 4.0,
-           "2026-11-01 00:00:00", "2026-11-02 00:00:00", 0.001, 0.001,
-           0.19, 0.19, "roi", 97.0, 97.0, "EmaBreakout", "4h", 0)
-build_db([NOTRADE], {2: []})
-out = R.review_once(dry=False, verbose=False, db=DB)
-case("无成交判 mismatch", out["details"][0]["choice"], "mismatch")
-case("mismatch confidence=0.5", lines()[-1]["confidence"], 0.5)
-case("mismatch applied=False", lines()[-1]["applied"], False)
+    out2 = R.review_once(dry=False, verbose=False, db=DB)
+    case("已处理同一 trade_id 幂等跳过", out2["reviewed"], 0)
 
-# 4. 缺卖出腿 / 数量不符 = mismatch
-ONLY_BUY = list(GOOD_TRADE)
-ONLY_BUY[0] = 3
-build_db([tuple(ONLY_BUY)], {3: GOOD_ORDERS[:1]})
-out = R.review_once(dry=False, verbose=False, db=DB)
-case("缺卖出腿判 mismatch", out["details"][0]["choice"], "mismatch")
+    # 3. 无成交腿 = mismatch
+    notrade = (2, "ETH/USDT", 0, 100.0, 105.0, 0.04, 4.0,
+               "2026-11-01 00:00:00", "2026-11-02 00:00:00", 0.001, 0.001,
+               0.19, 0.19, "roi", 97.0, 97.0, "EmaBreakout", "4h", 0)
+    build_db([notrade], {2: []})
+    out = R.review_once(dry=False, verbose=False, db=DB)
+    case("无成交判 mismatch", out["details"][0]["choice"], "mismatch")
+    case("mismatch confidence=0.5", lines()[-1]["confidence"], 0.5)
+    case("mismatch applied=False", lines()[-1]["applied"], False)
 
-BAD_AMT = list(GOOD_TRADE)
-BAD_AMT[0] = 4
-BAD_AMT[5] = 0.05
-build_db([tuple(BAD_AMT)], {4: GOOD_ORDERS})
-out = R.review_once(dry=False, verbose=False, db=DB)
-case("买入数量不符判 mismatch", out["details"][0]["choice"], "mismatch")
+    # 4. 缺卖出腿 / 数量不符 = mismatch
+    only_buy = list(GOOD_TRADE)
+    only_buy[0] = 3
+    build_db([tuple(only_buy)], {3: GOOD_ORDERS[:1]})
+    out = R.review_once(dry=False, verbose=False, db=DB)
+    case("缺卖出腿判 mismatch", out["details"][0]["choice"], "mismatch")
 
-# 5. 缺手续费 / 利润算术明显偏离 / 止损滑点过大 = verify_more
-NOFEE = list(GOOD_TRADE)
-NOFEE[0] = 5
-NOFEE[10] = None
-build_db([tuple(NOFEE)], {5: GOOD_ORDERS})
-out = R.review_once(dry=False, verbose=False, db=DB)
-case("缺手续费判 verify_more", out["details"][0]["choice"], "verify_more")
+    bad_amt = list(GOOD_TRADE)
+    bad_amt[0] = 4
+    bad_amt[5] = 0.05
+    build_db([tuple(bad_amt)], {4: GOOD_ORDERS})
+    out = R.review_once(dry=False, verbose=False, db=DB)
+    case("买入数量不符判 mismatch", out["details"][0]["choice"], "mismatch")
 
-BAD_PNL = list(GOOD_TRADE)
-BAD_PNL[0] = 6
-BAD_PNL[11] = 2.5
-BAD_PNL[12] = 2.5  # 价差毛利仅 0.12，实现盈亏却报 2.5
-build_db([tuple(BAD_PNL)], {6: GOOD_ORDERS})
-out = R.review_once(dry=False, verbose=False, db=DB)
-case("利润算术偏离判 verify_more", out["details"][0]["choice"], "verify_more")
+    # 5. 缺手续费 / 利润算术明显偏离 / 止损滑点过大 = verify_more
+    nofee = list(GOOD_TRADE)
+    nofee[0] = 5
+    nofee[10] = None
+    build_db([tuple(nofee)], {5: GOOD_ORDERS})
+    out = R.review_once(dry=False, verbose=False, db=DB)
+    case("缺手续费判 verify_more", out["details"][0]["choice"], "verify_more")
 
-SL_SLIP = list(GOOD_TRADE)
-SL_SLIP[0] = 7
-SL_SLIP[4] = 80.0   # close_rate 远低于 stop_loss 97.0 (超 10%)
-SL_SLIP[11] = -0.8
-SL_SLIP[12] = -0.8
-SL_SLIP[13] = "stop_loss"
-build_db([tuple(SL_SLIP)], {7: GOOD_ORDERS})
-out = R.review_once(dry=False, verbose=False, db=DB)
-case("止损滑点超10%判 verify_more", out["details"][0]["choice"], "verify_more")
+    bad_pnl = list(GOOD_TRADE)
+    bad_pnl[0] = 6
+    bad_pnl[11] = 2.5
+    bad_pnl[12] = 2.5  # 价差毛利仅 0.12，实现盈亏却报 2.5
+    build_db([tuple(bad_pnl)], {6: GOOD_ORDERS})
+    out = R.review_once(dry=False, verbose=False, db=DB)
+    case("利润算术偏离判 verify_more", out["details"][0]["choice"], "verify_more")
 
-# 6. dry 不落账
-BAD_DRY = list(GOOD_TRADE)
-BAD_DRY[0] = 8
-build_db([tuple(BAD_DRY)], {8: GOOD_ORDERS})
-before = len(lines())
-out_dry = R.review_once(dry=True, verbose=False, db=DB)
-case("--dry 返回 reviewed=1", out_dry["reviewed"], 1)
-case("--dry 不写台账", len(lines()), before)
+    sl_slip = list(GOOD_TRADE)
+    sl_slip[0] = 7
+    sl_slip[4] = 80.0   # close_rate 远低于 stop_loss 97.0 (超 10%)
+    sl_slip[11] = -0.8
+    sl_slip[12] = -0.8
+    sl_slip[13] = "stop_loss"
+    build_db([tuple(sl_slip)], {7: GOOD_ORDERS})
+    out = R.review_once(dry=False, verbose=False, db=DB)
+    case("止损滑点超10%判 verify_more", out["details"][0]["choice"], "verify_more")
 
-# 7. 报告统计 & 结构性只读校验
-rep = R.report()
-case("报告统计 mismatch>=3", rep["mismatch"] >= 3, True)
-case("报告总记录>=7", rep["records"] >= 7, True)
+    # 6. dry 不落账
+    bad_dry = list(GOOD_TRADE)
+    bad_dry[0] = 8
+    build_db([tuple(bad_dry)], {8: GOOD_ORDERS})
+    before = len(lines())
+    out_dry = R.review_once(dry=True, verbose=False, db=DB)
+    case("--dry 返回 reviewed=1", out_dry["reviewed"], 1)
+    case("--dry 不写台账", len(lines()), before)
 
-src = open(R.__file__, encoding="utf-8").read()
-case("数据库只读打开", "mode=ro" in src, True)
-case("含 busy_timeout", "busy_timeout=10000" in src, True)
-case("不含 decide 导入", "import decide" in src, False)
-for bad in ("forceenter", "/order", "/force", "DELETE FROM", "UPDATE trades", "INSERT INTO trades", "requests"):
-    case("源码不含 %s" % bad, bad in src, False)
+    # 7. 报告统计 & 结构性只读校验
+    rep = R.report()
+    case("报告统计 mismatch>=3", rep["mismatch"] >= 3, True)
+    case("报告总记录>=7", rep["records"] >= 7, True)
 
-bad_cases = [r for r in results if not r[1]]
-for n, okk, got, want in results:
-    if not okk:
-        print("FAIL %-36s got=%r want=%r" % (n, got, want))
-print("%d/%d" % (len(results) - len(bad_cases), len(results)))
-sys.exit(0 if not bad_cases else 1)
+    src = open(R.__file__, encoding="utf-8").read()
+    case("数据库只读打开", "mode=ro" in src, True)
+    case("含 busy_timeout", "busy_timeout=10000" in src, True)
+    case("不含 decide 导入", "import decide" in src, False)
+    for bad in ("forceenter", "/order", "/force", "DELETE FROM", "UPDATE trades", "INSERT INTO trades", "requests"):
+        case("源码不含 %s" % bad, bad in src, False)
+
+    bad_cases = [r for r in results if not r[1]]
+    for n, okk, got, want in results:
+        if not okk:
+            print("FAIL %-36s got=%r want=%r" % (n, got, want))
+    print("%d/%d" % (len(results) - len(bad_cases), len(results)))
+    return 0 if not bad_cases else 1
+
+
+def test_trade_review_contract():
+    assert run_all() == 0
+
+
+if __name__ == "__main__":
+    sys.exit(run_all())

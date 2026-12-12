@@ -17,7 +17,7 @@ import sys
 import threading
 import urllib.parse
 
-from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 # 两种加载方式都要支持：
 #   ① 脚本模式 python3 webui/server.py  —— 把 webui/ 加进 sys.path 后 import astrolabe
@@ -35,6 +35,12 @@ else:
 # 路径常量走 paths 的覆盖感知解析，函数直接来自各子模块。
 _EXPORTS = (paths, config, loaders, mock, signals, metrics, feeds, pages, static)
 
+_CONCURRENCY_SEM = threading.BoundedSemaphore(64)
+_GZIP_LOCK = threading.Lock()
+_GZIP_CACHE = {}
+_GZIP_CACHE_MAX = 32
+_GZIP_CACHE_MAX_RAW = 512 * 1024
+
 
 def __getattr__(name):
     """PEP 562：把拆出去的符号继续从 server 模块暴露（含 16 个产物路径与 build_status_payload）。"""
@@ -46,10 +52,26 @@ def __getattr__(name):
     raise AttributeError("module %r has no attribute %r" % (__name__, name))
 
 
-class Ctx:
-    """单次 GET 的上下文：解析好的查询参数 + 统一的响应发送出口。"""
+def _gzip_cached(raw_bytes):
+    if len(raw_bytes) > _GZIP_CACHE_MAX_RAW:
+        return gzip.compress(raw_bytes, compresslevel=5)
+    key = hashlib.sha1(raw_bytes).hexdigest()
+    with _GZIP_LOCK:
+        hit = _GZIP_CACHE.get(key)
+        if hit is not None:
+            return hit
+    comp = gzip.compress(raw_bytes, compresslevel=5)
+    with _GZIP_LOCK:
+        if len(_GZIP_CACHE) >= _GZIP_CACHE_MAX:
+            _GZIP_CACHE.pop(next(iter(_GZIP_CACHE)), None)
+        _GZIP_CACHE[key] = comp
+    return comp
 
-    __slots__ = ("h", "ep", "qs", "days", "live_cnt", "is_mock")
+
+class Ctx:
+    """单次请求的上下文：按需惰性求值 live_cnt/is_mock，避免探针无谓触库。"""
+
+    __slots__ = ("h", "ep", "qs", "days", "_live_cnt", "_is_mock")
 
     def __init__(self, handler):
         parsed = urllib.parse.urlparse(handler.path)
@@ -57,8 +79,30 @@ class Ctx:
         self.ep = parsed.path
         self.qs = urllib.parse.parse_qs(parsed.query)
         self.days = request.parse_days(self.qs)
-        self.live_cnt = loaders.live_trades_count() if self.ep.startswith("/api/") else 0
-        self.is_mock = request.resolve_mock(self.qs, self.live_cnt)
+        self._live_cnt = None
+        self._is_mock = None
+
+    @property
+    def live_cnt(self):
+        if self._live_cnt is None:
+            self._live_cnt = (
+                loaders.live_trades_count()
+                if self.ep.startswith("/api/") and self.ep != "/api/healthz"
+                else 0
+            )
+        return self._live_cnt
+
+    @property
+    def is_mock(self):
+        if self._is_mock is None:
+            mock_arg = self.qs.get("mock", [None])[0]
+            if mock_arg is None and config.DEFAULT_MODE != "auto":
+                self._is_mock = config.DEFAULT_MODE == "mock"
+            elif mock_arg is not None:
+                self._is_mock = mock_arg.lower() in ("1", "true", "yes")
+            else:
+                self._is_mock = request.resolve_mock(self.qs, self.live_cnt)
+        return self._is_mock
 
     def json(self, data, status=200):
         self.h.j(data, status)
@@ -73,13 +117,7 @@ class Ctx:
         self.h.serve_html_with_mode(path)
 
     def svg(self, body):
-        h = self.h
-        h.send_response(200)
-        h.send_header("Content-Type", "image/svg+xml")
-        h.send_header("Content-Length", str(len(body)))
-        h.cors()
-        h.end_headers()
-        h.wfile.write(body)
+        self.h._send_bytes(200, "image/svg+xml", body, cache="no-cache", compressible=True)
 
     def empty_404(self):
         self.h.send_404()
@@ -89,8 +127,9 @@ class Ctx:
 
 
 class Handler(BaseHTTPRequestHandler):
-    # HTTP/1.1 长连接：一次 TCP 复用多个请求（11 个接口只建 1 条连接）
+    # HTTP/1.1 长连接：一次 TCP 复用多个请求（11 个接口只建 1 条连接）；设置超时防 Slowloris
     protocol_version = "HTTP/1.1"
+    timeout = 15
 
     def log_message(self, fmt, *args):
         pass  # 静默控制台高频请求
@@ -103,15 +142,28 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Headers", "Content-Type")
 
     def _accepts_gzip(self):
-        return "gzip" in (self.headers.get("Accept-Encoding") or "").lower()
+        raw = (self.headers.get("Accept-Encoding") or "").lower()
+        if "gzip" not in raw:
+            return False
+        for part in raw.split(","):
+            tok, *params = [x.strip() for x in part.split(";")]
+            if tok in ("gzip", "x-gzip"):
+                for p in params:
+                    if p.startswith("q="):
+                        try:
+                            return float(p[2:]) > 0.0
+                        except ValueError:
+                            return True
+                return True
+        return False
 
     def _send_bytes(self, status, ct, raw_bytes, cache="no-cache", extra_headers=None, compressible=True):
-        """统一响应发送：按需启用 gzip 压缩（降低隧道传输体积）并吞掉客户端提前断连异常。"""
+        """统一响应发送：按需启用缓存 gzip 压缩，HEAD 请求只发响应头不写体，吞掉断连异常。"""
         try:
             body = raw_bytes
             used_gzip = False
             if compressible and len(raw_bytes) > 1024 and self._accepts_gzip():
-                body = gzip.compress(raw_bytes, compresslevel=5)
+                body = _gzip_cached(raw_bytes)
                 used_gzip = True
             self.send_response(status)
             self.send_header("Content-Type", ct)
@@ -124,11 +176,15 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header("Vary", "Accept-Encoding")
             if extra_headers:
                 for hk, hv in extra_headers:
-                    self.send_header(hk, hv)
+                    if hk.lower() == "etag" and used_gzip and hv.startswith('"') and hv.endswith('"'):
+                        self.send_header(hk, hv[:-1] + '-gz"')
+                    else:
+                        self.send_header(hk, hv)
             self.cors()
             self.end_headers()
-            self.wfile.write(body)
-        except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError):
+            if self.command != "HEAD":
+                self.wfile.write(body)
+        except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError, TimeoutError, OSError):
             self.close_connection = True
 
     # 安全响应头：看板只读、零外部依赖、公网入口是 auth_gate。这里挡住浏览器侧的
@@ -146,9 +202,12 @@ class Handler(BaseHTTPRequestHandler):
         super().end_headers()
 
     def send_404(self):
-        self.send_response(404)
-        self.send_header("Content-Length", "0")
-        self.end_headers()
+        try:
+            self.send_response(404)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+        except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError, TimeoutError, OSError):
+            self.close_connection = True
 
     def j(self, data, s=200):
         body = json.dumps(data, default=str, ensure_ascii=False).encode("utf-8")
@@ -168,42 +227,44 @@ class Handler(BaseHTTPRequestHandler):
     def f(self, path, ct, cache="no-cache"):
         try:
             st = os.stat(path)
-            etag = '"%x-%x"' % (int(st.st_mtime), st.st_size)
+            compressible = any(t in ct for t in ("javascript", "text/", "json", "svg"))
+            base_etag = '"%x-%x"' % (st.st_mtime_ns, st.st_size)
+            gz_etag = '"%x-%x-gz"' % (st.st_mtime_ns, st.st_size)
             inm = self.headers.get("If-None-Match")
-            if inm and inm.strip() in (etag, f"W/{etag}"):
+            if inm and inm.strip() in (base_etag, f"W/{base_etag}", gz_etag, f"W/{gz_etag}"):
                 self.send_response(304)
-                self.send_header("ETag", etag)
+                self.send_header("ETag", gz_etag if self._accepts_gzip() and compressible and st.st_size > 1024 else base_etag)
                 self.send_header("Cache-Control", cache)
+                if compressible:
+                    self.send_header("Vary", "Accept-Encoding")
                 self.cors()
                 self.end_headers()
                 return
             with open(path, "rb") as fh:
                 body = fh.read()
-            compressible = any(t in ct for t in ("javascript", "text/", "json", "svg"))
             self._send_bytes(
                 200,
                 ct,
                 body,
                 cache=cache,
-                extra_headers=[("ETag", etag)],
+                extra_headers=[("ETag", base_etag)],
                 compressible=compressible,
             )
         except OSError:
-            try:
-                self.send_404()
-            except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError):
-                self.close_connection = True
-        except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError):
+            self.send_404()
+        except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError, TimeoutError):
             self.close_connection = True
 
     def serve_html_with_mode(self, path):
         try:
             etag = static.index_etag(path)
+            gz_etag = etag[:-1] + '-gz"'
             inm = self.headers.get("If-None-Match")
-            if inm and inm.strip() in (etag, f"W/{etag}"):
+            if inm and inm.strip() in (etag, f"W/{etag}", gz_etag, f"W/{gz_etag}"):
                 self.send_response(304)
-                self.send_header("ETag", etag)
+                self.send_header("ETag", gz_etag if self._accepts_gzip() else etag)
                 self.send_header("Cache-Control", "no-cache")
+                self.send_header("Vary", "Accept-Encoding")
                 self.cors()
                 self.end_headers()
                 return
@@ -217,44 +278,48 @@ class Handler(BaseHTTPRequestHandler):
                 compressible=True,
             )
         except OSError:
-            try:
-                self.send_404()
-            except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError):
-                self.close_connection = True
-        except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError):
+            self.send_404()
+        except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError, TimeoutError):
             self.close_connection = True
 
     def do_OPTIONS(self):
-        self.send_response(200)
-        self.send_header("Content-Length", "0")
-        self.cors()
-        self.end_headers()
-
-    def do_HEAD(self):
-        # 兼容监控、反向代理与探针的 HEAD 请求
-        p = urllib.parse.urlparse(self.path).path
-        if p in ("/", "/index.html", "/api/healthz", "/favicon.ico"):
+        try:
             self.send_response(200)
-            ct = "image/svg+xml" if p == "/favicon.ico" else "application/json; charset=utf-8" if p.startswith("/api/") else "text/html; charset=utf-8"
-            self.send_header("Content-Type", ct)
-            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Content-Length", "0")
             self.cors()
             self.end_headers()
-        else:
-            self.send_404()
+        except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError, TimeoutError, OSError):
+            self.close_connection = True
+
+    def _dispatch(self):
+        if not _CONCURRENCY_SEM.acquire(blocking=False):
+            self.close_connection = True
+            self.j({"error": "service_busy"}, 503)
+            return
+        try:
+            ctx = Ctx(self)
+            view = ROUTES.get(ctx.ep)
+            if view is None:
+                for prefix, prefix_view in PREFIX_ROUTES:
+                    if ctx.ep.startswith(prefix):
+                        view = prefix_view
+                        break
+            if view is None:
+                self.send_404()
+                return
+            view(ctx)
+        except Exception as exc:  # noqa: BLE001
+            sys.stderr.write("webui request error (%s): %s\n" % (self.path, exc))
+            self.close_connection = True
+            self.j({"error": "internal_server_error"}, 500)
+        finally:
+            _CONCURRENCY_SEM.release()
+
+    def do_HEAD(self):
+        self._dispatch()
 
     def do_GET(self):
-        ctx = Ctx(self)
-        view = ROUTES.get(ctx.ep)
-        if view is None:
-            for prefix, prefix_view in PREFIX_ROUTES:
-                if ctx.ep.startswith(prefix):
-                    view = prefix_view
-                    break
-        if view is None:
-            self.send_404()
-            return
-        view(ctx)
+        self._dispatch()
 
 
 # 声明式路由表：路径 -> 处理函数（函数收一个 Ctx，自己决定响应体）
@@ -289,6 +354,19 @@ PREFIX_ROUTES = (
 )
 
 
+def _banner_freeze_summary():
+    fz = loaders.read_json(paths.FREEZE_PATH)
+    if isinstance(fz, dict) and fz.get("version"):
+        ver = fz.get("version")
+        strat = fz.get("active_strategy") or "unknown"
+        pairs = fz.get("pairs")
+        pairs_cnt = len(pairs) if isinstance(pairs, list) else 0
+        wallet = fz.get("dry_run_wallet")
+        wallet_s = "unknown" if wallet is None else str(wallet)
+        return "%s (%s) | 标的: OKX %d对现货 (%sU)" % (ver, strat, pairs_cnt, wallet_s)
+    return "unknown (freeze.json missing)"
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=config.DEFAULT_PORT)
@@ -297,12 +375,12 @@ def main():
     args = ap.parse_args()
     if args.host not in ("127.0.0.1", "localhost", "::1"):
         print(f"[WARN] 监听 {args.host}：看板本身没有认证，公网暴露必须只经 auth_gate/隧道。", flush=True)
-    print(f"==================================================", flush=True)
-    print(f" ASTROLABE (星盘) 量化监控看板服务端启动成功", flush=True)
-    print(f" 策略冻结: v4.6 (EmaBreakout) | 标的: OKX 25对现货 (100U)", flush=True)
+    print("==================================================", flush=True)
+    print(" ASTROLABE (星盘) 量化监控看板服务端启动成功", flush=True)
+    print(" 策略冻结: %s" % _banner_freeze_summary(), flush=True)
     print(f" URL: http://{args.host}:{args.port}/", flush=True)
     print(f" Local Access: http://127.0.0.1:{args.port}/", flush=True)
-    print(f"==================================================", flush=True)
+    print("==================================================", flush=True)
     ThreadingHTTPServer.allow_reuse_address = True
     server = ThreadingHTTPServer((args.host, args.port), Handler)
     threading.Thread(target=signals._warmup_caches, daemon=True).start()

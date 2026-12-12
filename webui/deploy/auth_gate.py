@@ -26,23 +26,35 @@ REALM = os.environ.get("AUTH_REALM", "ASTROLABE")
 MAX_AUTH_FAILURES = int(os.environ.get("AUTH_MAX_FAILURES", "5"))
 FAIL_WINDOW_SEC = float(os.environ.get("AUTH_FAIL_WINDOW_SEC", "300"))
 BLOCK_DURATION_SEC = float(os.environ.get("AUTH_BLOCK_SEC", "300"))
+MAX_LIMITER_KEYS = int(os.environ.get("AUTH_MAX_LIMITER_KEYS", "4096"))
+MAX_CONCURRENCY = int(os.environ.get("AUTH_MAX_CONCURRENCY", "64"))
+SOCKET_TIMEOUT_SEC = float(os.environ.get("AUTH_SOCKET_TIMEOUT", "15"))
+MAX_UPSTREAM_BYTES = 16 * 1024 * 1024
 
-HOP = {
+HOP_BASE = {
     "connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
-    "te", "trailers", "transfer-encoding", "upgrade", "content-length",
+    "te", "trailers", "transfer-encoding", "upgrade",
 }
 
 
 class RateLimiter:
-    """线程安全的 Basic Auth 失败限流器（防止公网隧道暴力枚举密码）。"""
+    """线程安全且内存有界的 Basic Auth 失败限流器（防止公网扫描撑爆内存）。"""
 
-    def __init__(self, max_failures=MAX_AUTH_FAILURES, window_sec=FAIL_WINDOW_SEC, block_sec=BLOCK_DURATION_SEC):
+    def __init__(
+        self,
+        max_failures=MAX_AUTH_FAILURES,
+        window_sec=FAIL_WINDOW_SEC,
+        block_sec=BLOCK_DURATION_SEC,
+        max_keys=MAX_LIMITER_KEYS,
+    ):
         self.max_failures = int(max_failures)
         self.window_sec = float(window_sec)
         self.block_sec = float(block_sec)
+        self.max_keys = max(1, int(max_keys))
         self._lock = threading.Lock()
         self._failures = {}
         self._blocked_until = {}
+        self._last_seen = {}
 
     def _prune(self, key, now):
         dq = self._failures.get(key)
@@ -53,6 +65,36 @@ class RateLimiter:
             dq.popleft()
         if not dq:
             self._failures.pop(key, None)
+            if key not in self._blocked_until:
+                self._last_seen.pop(key, None)
+
+    def _evict_if_needed(self, incoming_key, now):
+        if incoming_key in self._failures or incoming_key in self._blocked_until:
+            return
+        total = len(self._failures) + len(self._blocked_until)
+        if total < self.max_keys:
+            return
+        # 先清全表已过期条目
+        for k in list(self._failures):
+            self._prune(k, now)
+        for k, until in list(self._blocked_until.items()):
+            if now >= until:
+                self._blocked_until.pop(k, None)
+                if k not in self._failures:
+                    self._last_seen.pop(k, None)
+        # 仍超限时优先淘汰最旧的未封禁 failure 记录，再按需淘汰最早到期 block 记录
+        while (len(self._failures) + len(self._blocked_until)) >= self.max_keys:
+            if self._failures:
+                oldest = min(self._failures, key=lambda k: self._last_seen.get(k, 0.0))
+                self._failures.pop(oldest, None)
+                if oldest not in self._blocked_until:
+                    self._last_seen.pop(oldest, None)
+            elif self._blocked_until:
+                oldest = min(self._blocked_until, key=lambda k: self._blocked_until[k])
+                self._blocked_until.pop(oldest, None)
+                self._last_seen.pop(oldest, None)
+            else:
+                break
 
     def is_blocked(self, key, now=None):
         t = time.monotonic() if now is None else float(now)
@@ -62,17 +104,23 @@ class RateLimiter:
                 if t < until:
                     return True, max(1, int(until - t + 0.999))
                 self._blocked_until.pop(key, None)
+                if key not in self._failures:
+                    self._last_seen.pop(key, None)
             return False, 0
 
     def record_failure(self, key, now=None):
         t = time.monotonic() if now is None else float(now)
         with self._lock:
             until = self._blocked_until.get(key)
-            if until is not None and t < until:
-                return True, max(1, int(until - t + 0.999))
+            if until is not None:
+                if t < until:
+                    return True, max(1, int(until - t + 0.999))
+                self._blocked_until.pop(key, None)
             self._prune(key, t)
+            self._evict_if_needed(key, t)
             dq = self._failures.setdefault(key, deque())
             dq.append(t)
+            self._last_seen[key] = t
             if len(dq) >= self.max_failures:
                 self._blocked_until[key] = t + self.block_sec
                 self._failures.pop(key, None)
@@ -83,9 +131,11 @@ class RateLimiter:
         with self._lock:
             self._failures.pop(key, None)
             self._blocked_until.pop(key, None)
+            self._last_seen.pop(key, None)
 
 
 LIMITER = RateLimiter()
+_CONCURRENCY_SEM = threading.BoundedSemaphore(MAX_CONCURRENCY)
 
 
 def _authorized(header):
@@ -96,12 +146,16 @@ def _authorized(header):
     except Exception:
         return False
     user, _, pw = raw.partition(":")
-    return hmac.compare_digest(user, AUTH_USER) and hmac.compare_digest(pw, AUTH_PASS)
+    return (
+        hmac.compare_digest(user.encode("utf-8"), AUTH_USER.encode("utf-8"))
+        and hmac.compare_digest(pw.encode("utf-8"), AUTH_PASS.encode("utf-8"))
+    )
 
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server_version = "astrolabe-gate"
+    timeout = SOCKET_TIMEOUT_SEC
     limiter = LIMITER
 
     def log_message(self, fmt, *args):
@@ -128,35 +182,45 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
             return False
 
-    def _deny(self):
-        body = b"401 Unauthorized\n"
+    def _send_error_plain(self, status, body, extra_headers=None):
+        self.close_connection = True
         try:
-            self.send_response(401)
-            self.send_header("WWW-Authenticate", 'Basic realm="%s", charset="UTF-8"' % REALM)
+            self.send_response(status)
+            for hk, hv in (extra_headers or ()):
+                self.send_header(hk, hv)
+            self.send_header("Connection", "close")
             self.send_header("Content-Type", "text/plain; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
-            self.close_connection = True
             return
         if self.command != "HEAD":
             self._safe_write(body)
+
+    def _deny(self):
+        self._send_error_plain(
+            401,
+            b"401 Unauthorized\n",
+            extra_headers=[("WWW-Authenticate", 'Basic realm="%s", charset="UTF-8"' % REALM)],
+        )
 
     def _too_many(self, retry_after):
-        body = b"429 Too Many Requests\n"
-        try:
-            self.send_response(429)
-            self.send_header("Retry-After", str(int(retry_after)))
-            self.send_header("Content-Type", "text/plain; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
-            self.close_connection = True
-            return
-        if self.command != "HEAD":
-            self._safe_write(body)
+        self._send_error_plain(
+            429,
+            b"429 Too Many Requests\n",
+            extra_headers=[("Retry-After", str(int(retry_after)))],
+        )
 
     def _proxy(self):
+        if not _CONCURRENCY_SEM.acquire(blocking=False):
+            self._send_error_plain(503, b"503 Service Unavailable\n")
+            return
+        try:
+            self._proxy_inner()
+        finally:
+            _CONCURRENCY_SEM.release()
+
+    def _proxy_inner(self):
         ckey = self._client_key()
         blocked, retry_after = self.limiter.is_blocked(ckey)
         if blocked:
@@ -170,58 +234,65 @@ class Handler(BaseHTTPRequestHandler):
                 self._deny()
             return
         self.limiter.record_success(ckey)
+
+        # 只读看板网关不接受任何请求体，防止慢包/超大 Content-Length 内存放大或走私
         try:
-            length = max(0, int(self.headers.get("Content-Length") or 0))
+            req_len = int(self.headers.get("Content-Length") or 0)
         except ValueError:
-            length = 0
-        try:
-            body = self.rfile.read(length) if length else None
-        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
-            self.close_connection = True
+            req_len = -1
+        if req_len != 0 or self.headers.get("Transfer-Encoding"):
+            self._send_error_plain(400, b"400 Bad Request\n")
             return
+
         hdrs = {
             k: v for k, v in self.headers.items()
-            if k.lower() not in HOP and k.lower() != "authorization"
+            if k.lower() not in HOP_BASE and k.lower() not in ("authorization", "content-length")
         }
         hdrs["X-Forwarded-For"] = self.client_address[0]
         hdrs["X-Forwarded-Proto"] = "https"
         conn = http.client.HTTPConnection(UPSTREAM_HOST, UPSTREAM_PORT, timeout=30)
         try:
-            conn.request(self.command, self.path, body=body, headers=hdrs)
+            conn.request(self.command, self.path, body=None, headers=hdrs)
             resp = conn.getresponse()
-            data = resp.read()
-        except Exception as exc:
-            msg = ("502 Bad Gateway: %s\n" % exc).encode()
-            try:
-                self.send_response(502)
-                self.send_header("Content-Type", "text/plain; charset=utf-8")
-                self.send_header("Content-Length", str(len(msg)))
-                self.end_headers()
-            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
-                self.close_connection = True
-                return
-            if self.command != "HEAD":
-                self._safe_write(msg)
+            data = resp.read(MAX_UPSTREAM_BYTES + 1)
+            if len(data) > MAX_UPSTREAM_BYTES:
+                raise ValueError("upstream response exceeds limit")
+        except Exception as exc:  # noqa: BLE001
+            sys.stderr.write("auth_gate upstream error: %s\n" % exc)
+            self._send_error_plain(502, b"502 Bad Gateway\n")
             return
         finally:
             conn.close()
+
+        # 解析 Connection 头中声明的自定义逐跳头名称并一并剥离（RFC 9110 §7.6.1）
+        up_conn_tokens = set()
+        for k, v in resp.getheaders():
+            if k.lower() == "connection":
+                for tok in v.split(","):
+                    t = tok.strip().lower()
+                    if t:
+                        up_conn_tokens.add(t)
+
+        is_head = self.command == "HEAD"
+        no_body = is_head or resp.status in (204, 304)
+        skip_hdrs = HOP_BASE | up_conn_tokens if no_body else (HOP_BASE | up_conn_tokens | {"content-length"})
         try:
             self.send_response(resp.status, resp.reason)
             for k, v in resp.getheaders():
-                if k.lower() in HOP:
+                if k.lower() in skip_hdrs:
                     continue
                 self.send_header(k, v)
-            self.send_header("Content-Length", str(len(data)))
+            if not no_body:
+                self.send_header("Content-Length", str(len(data)))
             self.end_headers()
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
             self.close_connection = True
             return
-        if self.command != "HEAD":
+        if not no_body:
             self._safe_write(data)
 
     do_GET = _proxy
     do_HEAD = _proxy
-    do_POST = _proxy
     do_OPTIONS = _proxy
 
 

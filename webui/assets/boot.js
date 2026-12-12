@@ -1,5 +1,12 @@
+// @ts-check
 //  Main Refresh Loop (with isRefreshing guard)
+/** @type {boolean} */
 let isRefreshing = false;
+/**
+ * 刷新全部看板数据并重新渲染当前视图。
+ * @param {boolean} [isBackground]
+ * @returns {Promise<void>}
+ */
 async function refresh(isBackground = false) {
   if (isRefreshing) return;
   isRefreshing = true;
@@ -14,6 +21,7 @@ async function refresh(isBackground = false) {
 
   try {
     // 优先走 /api/bundle：隧道下 1 次往返 ≈ 11 次并发请求的一半耗时；后台定时轮询使用 low fetch priority 避免争抢带宽
+    /** @type {BundlePayload | null} */
     let bundle = null;
     try { bundle = await api('/api/bundle', { background: isBackground }); } catch (e) { console.warn('[bundle] 失败，回退逐接口', e); }
     if (bundle && !bundle.error && bundle.status) {

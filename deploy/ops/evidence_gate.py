@@ -62,15 +62,18 @@ def publish_gate_state(payload):
 
 
 def main():
-    if len(sys.argv) != 4:
+    args = sys.argv[1:]
+    if args and args[0] == "--":
+        args = args[1:]
+    if len(args) != 3:
         print("用法: evidence_gate.py <value 3|4|5> <evidence> <reason>")
         return 2
     try:
-        value = int(sys.argv[1])
+        value = int(args[0])
     except ValueError:
         audit("bad", False, "value 非整数")
         return 2
-    evidence, reason = sys.argv[2].strip(), sys.argv[3].strip()
+    evidence, reason = args[1].strip(), args[2].strip()
     if not (BASE <= value <= MAX):
         audit(value, False, "value 超出 [3,5]（只许收紧，不许放宽）")
         print("拒绝：value 须在 [3,5]；放宽或关闭闸门属 L1，需人工")

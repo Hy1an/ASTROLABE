@@ -8,7 +8,12 @@
 LLM 只负责两件受约束的事：① 每个通道写一段"对策略"；② 把英文标题逐条直译成中文。
 两者都不允许补充标题里没有的事实。
 """
-import argparse, glob, json, os, re, time
+import argparse
+import glob
+import json
+import os
+import re
+import time
 from datetime import datetime, timezone
 
 # 默认取 events/ 下最新的 digest；日常链由 run_daily.sh 显式传 --digest，此处只影响裸跑

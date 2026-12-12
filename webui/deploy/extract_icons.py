@@ -1,4 +1,6 @@
-import re, json, pathlib
+import re
+import json
+import pathlib
 
 here = pathlib.Path(__file__).resolve().parent
 src = (here.parent / "index.html").read_text(encoding="utf-8")

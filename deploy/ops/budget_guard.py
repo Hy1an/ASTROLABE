@@ -17,7 +17,6 @@
 import json
 import os
 import sys
-import time
 from datetime import datetime, timedelta, timezone
 
 CONFIG = os.environ.get("FT_BUDGET_CONFIG", "/srv/ft-dryrun/budget.json")

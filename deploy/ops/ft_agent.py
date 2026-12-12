@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""ft-agent —— 常驻确定性观测 agent（v2.0，纯规则收敛版）
+"""ft-agent —— 常驻确定性观测 agent（I/O 适配层 + 周期调度）。
 
-职责：每 5 分钟采一次系统只读状态并执行确定性规则，产出 `out/latest.md`；
-发现 critical/high 通过 ops/alert.sh 发送告警（同一 code 6 小时幂等去重）。
+纯规则评估与报告渲染已抽离至 `ops/risk/agent_rules.py`；本文件负责：
+  - 只读 REST / systemd / 文件系统 / SQLite（mode=ro）采样
+  - 报告落盘、6 小时告警去重、经 alert.sh 发送告警、CLI 入口
 
 硬约束（代码层与单元测试双重保障）：
   - 不持交易所密钥，不调用任何下单/撤单/改参数接口（全脚本仅 1 处引擎登录 POST）
@@ -12,9 +13,11 @@
 from __future__ import annotations
 
 import argparse
+import base64
+import hashlib
 import json
 import os
-import re
+import sqlite3
 import subprocess
 import sys
 import time
@@ -23,22 +26,18 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
-import base64
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from lib import jsonio  # noqa: E402
 from lib.common import APP, OPS, PY, SRV, is_single_node  # noqa: E402
+from risk import agent_rules as rules  # noqa: E402
 
-# 2026-11-24（P1 收敛）：引擎根、备份根、共享 ops 目录与宿主解释器改从 ops/lib 取。
-# 仍是字面量的两处：/srv/ft-agent（agent 自己的 state/out/logs 根，common.py 没有对应
-# 常量）与引擎 REST 的 host:port（api() 要拼 /api/v1/ 前缀，与 ftapi 的 base 口径不同）。
 ROOT = Path("/srv/ft-agent")
 STATE = ROOT / "state"
 OUT = ROOT / "out"
 LOGS = ROOT / "logs"
 
-# 引擎根目录走 common.APP（FT_ROOT 可覆盖）；本文件下游全是 Path 运算，这里只包一层。
 FT = Path(APP)
 API = "http://127.0.0.1:8899"
 
@@ -46,19 +45,20 @@ CYCLE_SECONDS = int(os.environ.get("FT_AGENT_CYCLE", "300"))
 ALERT_DEDUPE_H = 6.0
 HTTP_TIMEOUT = 8
 
-EXPECTED_TIMERS = [
-    "ft-cycle.timer",
-    "ft-backup.timer",
-    "ft-daily.timer",
-    "primary-watch-backup.timer",
-    "ft-tests.timer",
-]
-EXPECTED_SERVICES = (
-    "ft-kill.path",
-    "astrolabe-webui.service",
-    "astrolabe-webui-gate.service",
-)
-SEV_ORDER = {"critical": 0, "high": 1, "warn": 2, "info": 3}
+# 向后兼容重导出（规则常量与纯规则函数均在 risk/agent_rules.py）
+EXPECTED_TIMERS = rules.EXPECTED_TIMERS
+EXPECTED_SERVICES = rules.EXPECTED_SERVICES
+SEV_ORDER = rules.SEV_ORDER
+finding = rules.finding
+_open_trades = rules.open_trades_count
+_equity = rules.equity_total
+check_engine = rules.check_engine
+check_services = rules.check_services
+check_hermes_gateway = rules.check_hermes_gateway
+check_halt = rules.check_halt
+check_alerts = rules.check_alerts
+check_logs = rules.check_logs
+check_host = rules.check_host
 
 
 def now():
@@ -98,7 +98,7 @@ def _api_creds():
 
 
 _TOKEN = {"value": None, "at": 0.0}
-TOKEN_TTL_S = 840  # 引擎 JWT 实测 15 分钟过期，提前续期避免 401 误报
+TOKEN_TTL_S = 840
 
 
 def _login():
@@ -262,239 +262,29 @@ def collect():
     return ctx
 
 
-def finding(level, code, msg, **evidence):
-    return {"level": level, "code": code, "msg": msg, "evidence": evidence}
-
-
-def _open_trades(ctx):
-    t = ctx.get("trades")
-    if isinstance(t, dict):
-        rows = t.get("trades") or []
-    elif isinstance(t, list):
-        rows = t
-    else:
-        return None
-    return sum(1 for x in rows if x.get("is_open"))
-
-
-def _equity(ctx):
-    b = ctx.get("balance") or {}
-    total = b.get("total")
-    return total if isinstance(total, (int, float)) else None
-
-
-def check_engine(ctx):
-    out = []
-    if ctx.get("ping") is None:
-        out.append(finding("critical", "engine_unreachable", "引擎 API 不可达"))
-        return out
-    if ctx.get("config") is None:
-        out.append(finding("critical", "engine_status_unknown", "引擎状态取不到（鉴权或超时）",
-                           errors=ctx.get("errors")))
-        return out
-    cfg = ctx.get("config") or {}
-    if cfg.get("state") != "running":
-        out.append(finding("critical", "engine_not_running", "引擎未处于 running", state=cfg.get("state")))
-    if cfg.get("dry_run") is not True:
-        out.append(finding("critical", "engine_not_dry_run", "引擎不在 dry_run——未经授权的真实交易", dry_run=cfg.get("dry_run")))
-    mot = cfg.get("max_open_trades")
-    open_n = _open_trades(ctx)
-    if isinstance(mot, (int, float)) and open_n is not None and open_n > mot:
-        out.append(finding("critical", "overtrade", "持仓数超过上限", open=open_n, max_open_trades=mot))
-    return out
-
-
 def check_freeze(ctx):
-    import hashlib
-
-    out = []
-    fz = ctx.get("freeze") or {}
-    if not fz:
-        out.append(finding("high", "freeze_missing", "读不到 freeze.json"))
-        return out
-
-    def sha(p):
-        h = hashlib.sha256()
-        h.update(p.read_bytes())
-        return h.hexdigest()
-
-    for label, path, key in (("策略", FT / "user_data/strategies/EmaBreakout.py", "strategy_sha256"),
-                             ("配置", FT / "user_data/config.json", "config_sha256")):
-        want = fz.get(key)
+    actual = {}
+    for path, key in ((FT / "user_data/strategies/EmaBreakout.py", "strategy_sha256"),
+                      (FT / "user_data/config.json", "config_sha256")):
         try:
-            got = sha(path)
+            actual[key] = hashlib.sha256(path.read_bytes()).hexdigest()
         except OSError as e:
-            out.append(finding("high", "freeze_unreadable", "%s 读不到: %s" % (label, e)))
-            continue
-        if want and got != want:
-            out.append(finding("critical", "freeze_drift", "%s 哈希与冻结不一致（生产版本被改过）" % label,
-                               want=want[:12], got=got[:12]))
-    return out
+            actual[key] = e
+    return rules.check_freeze_hashes(ctx, actual)
 
 
 def check_health(ctx):
-    out = []
-    age = ctx.get("candle_age_api")
-    if age is None:
-        age = ctx.get("candle_file")
-    if age is None:
-        out.append(finding("high", "no_candles", "拿不到 4H K 线时间"))
-    elif age > 6:
-        out.append(finding("high", "stale_candles", "最新 4H K 线收盘已过 6 小时", age_h=age))
-
-    p5 = ctx.get("p5") or {}
-    gen = p5.get("generated_at")
-    if not gen:
-        out.append(finding("high", "no_report", "没有日报 p5_status.json"))
-    else:
-        try:
-            h = (now() - datetime.fromisoformat(gen.replace("Z", "+00:00"))).total_seconds() / 3600
-            if h > 26:
-                out.append(finding("high", "stale_report", "日报超过 26 小时未更新", age_h=round(h, 1)))
-        except ValueError:
-            out.append(finding("warn", "report_unparsable", "日报时间戳无法解析", raw=str(gen)))
-
     bdir = Path(SRV) / "backup" / "ft-dryrun"
     newest = max((p.stat().st_mtime for p in bdir.glob("*.tar.gz")), default=0)
-    if not newest:
-        out.append(finding("high", "no_backup", "备份目录里没有归档"))
-    elif (time.time() - newest) / 3600 > 26:
-        out.append(finding("high", "stale_backup", "备份超过 26 小时", age_h=round((time.time() - newest) / 3600, 1)))
-
-    rs = ctx.get("risk_state") or {}
-    hw = rs.get("high_water")
-    eq = _equity(ctx)
-    if isinstance(hw, (int, float)) and hw > 0 and eq is not None:
-        dd = (hw - eq) / hw * 100.0
-        if dd >= 30:
-            out.append(finding("critical", "deep_drawdown", "含浮亏回撤超过 30%", dd_pct=round(dd, 2)))
-        elif dd >= 20:
-            out.append(finding("warn", "drawdown", "含浮亏回撤超过 20%", dd_pct=round(dd, 2)))
-    return out
+    return rules.check_health_metrics(ctx, newest_backup_mtime=newest, now_dt=now())
 
 
 def _expected_timers():
-    """单机模式下跳过跨节点看门狗定时器检查。"""
-    if is_single_node():
-        return [t for t in EXPECTED_TIMERS if t != "primary-watch-backup.timer"]
-    return list(EXPECTED_TIMERS)
+    return rules.expected_timers(single_node=is_single_node())
 
 
 def check_timers(ctx):
-    out = []
-    timers = ctx.get("timers")
-    units = ctx.get("units") or {}
-    if timers is None:
-        return [finding("warn", "timers_unreadable", "读不到 systemd 定时器列表")]
-    for t in _expected_timers():
-        if t not in timers:
-            out.append(finding("high", "timer_missing", "定时器不存在: %s" % t, timer=t))
-    # v7（2026-11-18）：不再在这里报 unit_failed。单元失败由 systemd OnFailure 经
-    # ops/unit_fail.py 报到同一告警栈（带 journalctl 尾部），旧版两处都报导致同根因两条。
-    return out
-
-
-def check_services(ctx):
-    if "services" not in ctx:
-        return []
-    services = ctx.get("services")
-    if services is None:
-        return [finding("warn", "services_unreadable", "读不到常驻服务状态")]
-    out = []
-    for s in EXPECTED_SERVICES:
-        st = services.get(s)
-        if st != "active":
-            out.append(finding("high", "service_inactive", "关键常驻服务未激活: %s" % s,
-                               service=s, active=st))
-    return out
-
-
-def check_hermes_gateway(ctx):
-    """检查 root 用户态 hermes-gateway.service 是否活跃。"""
-    if "hermes_gateway" not in ctx:
-        return []
-    st = ctx.get("hermes_gateway")
-    if st not in (None, "active"):
-        return [finding("high", "hermes_gateway_down", "Hermes 网关未激活（hermes-gateway.service=%s）" % st, state=st)]
-    return []
-
-
-def check_halt(ctx):
-    out = []
-    raw = ctx.get("halt_events_tail") or ""
-    last_halt = None
-    resets = set()
-    for line in raw.splitlines():
-        try:
-            ev = json.loads(line)
-        except ValueError:
-            continue
-        if ev.get("event") == "halt":
-            last_halt = ev
-        elif ev.get("event") == "reset":
-            resets.add(ev.get("halt_id"))
-    if last_halt and last_halt.get("halt_id") not in resets:
-        out.append(finding("critical", "halt_open", "熔断未复位，新开仓已被阻断",
-                           halt_id=last_halt.get("halt_id"), reason=last_halt.get("reason")))
-    return out
-
-
-def check_alerts(ctx):
-    """告警黑洞：直接问 alert.py --status（唯一事实来源）。"""
-    errs = ctx.get("errors") or []
-    if any(str(e).startswith("alert_status:") for e in errs) or ctx.get("alert_status") is None:
-        return [finding("warn", "alerts_status_unknown", "读不到告警通道状态")]
-    st = ctx.get("alert_status") or {}
-    und = st.get("undelivered")
-    ready = st.get("channel_ready")
-    if ready is None or (ready is False and und is None):
-        return [finding("warn", "alerts_status_unknown", "告警通道状态字段缺失")]
-    if ready is False and und:
-        return [finding("high", "alerts_blackhole",
-                        "有 %s 条告警未送达，且没有任何通道配置——没人会知道" % und,
-                        undelivered=und)]
-    if ready is True and (und or 0) >= 20:
-        return [finding("warn", "alerts_backlog", "通道已配置但有 %s 条待补发" % und,
-                        undelivered=und)]
-    return []
-
-
-def check_logs(ctx):
-    out = []
-    tail = ctx.get("log_tail") or ""
-    if "Traceback (most recent call last)" in tail:
-        out.append(finding("warn", "log_traceback", "引擎日志尾部出现 Traceback"))
-    if re.search(r"\bERROR\b", tail):
-        out.append(finding("warn", "log_error", "引擎日志尾部出现 ERROR"))
-    return out
-
-
-def check_host(ctx):
-    out = []
-    disk = ctx.get("disk") or ""
-    m = re.search(r"(\d+)%\s*/\s*$", disk, re.M)
-    if m and int(m.group(1)) >= 90:
-        out.append(finding("high", "disk_full", "根分区使用率 ≥90%", use_pct=m.group(1)))
-    parts = (ctx.get("mem") or "").split()
-    if len(parts) >= 7:
-        try:
-            avail = int(parts[6])
-            if avail < 500:
-                out.append(finding("warn", "mem_low", "可用内存 <500MB", avail_mb=avail))
-        except ValueError:
-            pass
-    load = ctx.get("load")
-    if load and load[0] > os.cpu_count() * 2:
-        out.append(finding("warn", "load_high", "1 分钟负载超过核数 2 倍", load=round(load[0], 2)))
-    warp = ctx.get("warp") or ""
-    if warp.isdigit():
-        age = time.time() - int(warp)
-        if age > 180:
-            out.append(finding("high", "warp_stale", "WARP 握手超过 3 分钟未更新（IPv4 出站可能已断）", age_s=int(age)))
-    chrony = ctx.get("chrony") or ""
-    if chrony and "not synchronised" in chrony.lower():
-        out.append(finding("warn", "clock_unsynced", "系统时钟未同步", raw=chrony))
-    return out
+    return rules.check_timers(ctx, single_node=is_single_node())
 
 
 TRADES_DB = os.environ.get("FT_TRADES_DB", os.path.join(APP, "user_data/tradesv3.sqlite"))
@@ -503,7 +293,6 @@ TRADES_DB = os.environ.get("FT_TRADES_DB", os.path.join(APP, "user_data/tradesv3
 def check_exit_protection(ctx):
     """持仓保护核对：只读打开数据库，并发时等待 busy_timeout=10000ms。"""
     out = []
-    import sqlite3
     try:
         con = sqlite3.connect("file:%s?mode=ro" % TRADES_DB, uri=True, timeout=10)
         try:
@@ -527,15 +316,6 @@ def check_exit_protection(ctx):
     return out
 
 
-# P4（2026-11-25）：规则瘦身 11 -> 7。
-# 被移出的 4 条在 5 分钟轮询里是重复覆盖，而且它们的阈值远粗于轮询间隔：
-#   check_freeze  冻结 sha 只会被 change.py 改（改完自己会跑 selfcheck）-> selfcheck 每日兜底
-#   check_health  K 线 6h / 日报 26h / 备份 26h / 回撤 20%-30% -> heartbeat.sh 每小时全都有
-#   check_halt    HALT_RESET 存在与否 -> heartbeat.sh:52 每小时检查
-#   check_host    磁盘 90% -> disk_guard.py（ft-cycle 每小时）
-# 保留 check_exit_protection：交易所侧止损缺失是唯一"晚 55 分钟就可能真亏钱"的规则，
-# 每日 selfcheck 的粒度不够。保留 check_engine：引擎停摆要 5 分钟级发现。
-# 回滚：给 ft-agent.service 加 Environment=FT_AGENT_EXTENDED=1 即恢复 11 条规则。
 LEAN_RULES = (
     check_engine,
     check_timers,
@@ -562,44 +342,27 @@ def run_rules(ctx):
             out.extend(fn(ctx))
         except Exception as e:
             out.append(finding("warn", "rule_crash", "规则 %s 自身异常: %s" % (fn.__name__, e)))
-    if ctx.get("errors"):
-        out.append(finding("warn", "collector_partial", "部分采集项失败", errors=ctx["errors"][:6]))
-    out.sort(key=lambda f: SEV_ORDER.get(f["level"], 9))
-    return out
+    return rules.sort_and_annotate_findings(ctx, out)
 
 
 def write_outputs(ctx, findings, mode="observe"):
-    lines = ["# ft-agent 观测报告", "", "- 时间：%s UTC" % ctx.get("at"), "- 模式：**%s**" % mode, ""]
-    worst = findings[0]["level"] if findings else "ok"
-    lines += ["## 总判定", "", "**%s**（%d 条发现）" % (worst.upper() if findings else "OK", len(findings)), ""]
-    if findings:
-        lines += ["## 发现", "", "| 级别 | 代码 | 说明 | 证据 |", "|---|---|---|---|"]
-        for f in findings:
-            ev = json.dumps(f.get("evidence") or {}, ensure_ascii=False)
-            ev = ev if len(ev) <= 120 else ev[:117] + "…"
-            lines.append("| %s | `%s` | %s | `%s` |" % (f["level"], f["code"], f["msg"], ev))
-        lines.append("")
-    lines += ["## 关键计数", "", "```json",
-              json.dumps({
-                  "equity": _equity(ctx),
-                  "open_trades": _open_trades(ctx),
-                  "candle_age_h": (ctx.get("candle_age_api") if ctx.get("candle_age_api") is not None else ctx.get("candle_file")),
-                  "hermes_gateway": ctx.get("hermes_gateway"),
-                  "collector_errors": len(ctx.get("errors") or []),
-              }, ensure_ascii=False),
-              "```", ""]
     p = OUT / "latest.md"
     tmp = p.with_suffix(".md.tmp")
-    tmp.write_text("\n".join(lines), encoding="utf-8")
+    tmp.write_text(rules.render_markdown(ctx, findings, mode=mode), encoding="utf-8")
     tmp.replace(p)
     return p
 
 
 def append_journal(ctx, findings, mode, alert_sent):
-    rec = {"at": ctx.get("at"), "mode": mode,
-           "findings": [{"level": f["level"], "code": f["code"]} for f in findings],
-           "equity": _equity(ctx), "open_trades": _open_trades(ctx),
-           "hermes_gateway": ctx.get("hermes_gateway"), "alert_sent": alert_sent}
+    rec = {
+        "at": ctx.get("at"),
+        "mode": mode,
+        "findings": [{"level": f["level"], "code": f["code"]} for f in findings],
+        "equity": _equity(ctx),
+        "open_trades": _open_trades(ctx),
+        "hermes_gateway": ctx.get("hermes_gateway"),
+        "alert_sent": alert_sent,
+    }
     jsonio.append_jsonl(str(STATE / "journal.jsonl"), rec)
 
 
@@ -616,7 +379,7 @@ def should_alert(findings):
         seen[f["code"]] = t
         todo.append(f)
     jsonio.write_atomic(str(p), seen)
-    os.chmod(p, 0o644)   # write_atomic 产物是 0600，保持原有 0644
+    os.chmod(p, 0o644)
     return todo
 
 
@@ -629,8 +392,6 @@ def send_alert(findings):
             "high" if any(f["level"] == "high" for f in findings) else "info")
         env = dict(os.environ, ALERT_LEVEL=worst)
         p = subprocess.run([str(Path(OPS) / "alert.sh"), "agent", body], timeout=25, check=False, env=env)
-        # v7（2026-11-18）：返回真实投递结果。旧版恒 True，high 级还被 alert.py 延迟到
-        # 整点 drain，导致 journal.jsonl 里 alert_sent=true 与事实不符。
         return p.returncode == 0
     except Exception as e:
         log("告警发送失败: %s" % e)

@@ -8,7 +8,6 @@
 4. dp 抛异常 → breadth 返回 None（fail-open，不得阻塞入场）；
 5. MIN_SIGNAL_BREADTH = 1 → 完全旁路，不查 dp。
 """
-import sys
 import unittest
 
 from _paths import add_paths
@@ -21,7 +20,10 @@ try:
 except Exception:  # noqa: BLE001
     HAS_PANDAS = False
 
-import EmaBreakoutBreadth as mod
+try:
+    import EmaBreakoutBreadth as mod
+except ModuleNotFoundError:
+    mod = None
 
 
 class FakeDP:
@@ -55,7 +57,7 @@ def call_confirm(st, pair="P0/USDT"):
                                   entry_tag="e", side="long")
 
 
-@unittest.skipUnless(HAS_PANDAS, "需要 pandas（容器/PRIMARY 有，Windows 本地可能无）")
+@unittest.skipUnless(HAS_PANDAS and mod is not None, "需要 pandas 与 EmaBreakoutBreadth（容器/PRIMARY 有，Windows 本地可能无）")
 class TestBreadthGate(unittest.TestCase):
     def setUp(self):
         self.pairs = ["P%d/USDT" % i for i in range(25)]

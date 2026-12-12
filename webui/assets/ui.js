@@ -1,4 +1,6 @@
+// @ts-check
 //  Dialogs: Native Top-Layer <dialog> + Exit & Light-Dismiss Fallbacks
+/** @type {boolean | undefined} */
 let _supportsDisplayTransition;
 function canTransitionDisplay() {
   if (_supportsDisplayTransition !== undefined) return _supportsDisplayTransition;
@@ -17,6 +19,11 @@ function canTransitionDisplay() {
 function supportsTopLayerExit() {
   return window.CSS?.supports?.('overlay', 'auto') && canTransitionDisplay();
 }
+/**
+ * 关闭顶层原生 <dialog>（兼容不支持离散属性过渡的浏览器）。
+ * @param {HTMLDialogElement | null} dialog
+ * @returns {Promise<void>}
+ */
 async function closeTopLayer(dialog) {
   if (!dialog || !dialog.open) return;
   if (!supportsTopLayerExit()) {
@@ -36,7 +43,13 @@ async function closeTopLayer(dialog) {
 
 // 初始化所有 <dialog> 的取消动画拦截、returnValue 重置以及 Safari closedby 回退
 (function initNativeDialogs() {
+  /** @type {NodeListOf<HTMLDialogElement>} */
   const dialogs = document.querySelectorAll('dialog.m3-dialog');
+  /**
+   * @param {PointerEvent} e
+   * @param {HTMLDialogElement} dialog
+   * @returns {boolean}
+   */
   const outside = (e, dialog) => {
     const r = dialog.getBoundingClientRect();
     return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
@@ -62,13 +75,23 @@ async function closeTopLayer(dialog) {
   });
 })();
 
+/**
+ * 打开指定 ID 的原生模态框。
+ * @param {string} id
+ * @returns {void}
+ */
 function openModalDialog(id) {
-  const d = document.getElementById(id);
+  const d = /** @type {HTMLDialogElement | null} */ (document.getElementById(id));
   if (!d) return;
   d.removeAttribute('data-closing');
   if (!d.open) d.showModal();
 }
 
+/**
+ * 打开单日交易下钻模态框。
+ * @param {string} dayStr
+ * @returns {void}
+ */
 function openDayDrilldown(dayStr) {
   currentDrilldownDay = dayStr;
   const title = document.getElementById('drilldown-title');
@@ -152,9 +175,14 @@ async function loadMoreDaysAndDrilldown(dayStr, d = 90) {
 
 function closeDayDrilldown() {
   currentDrilldownDay = null;
-  closeTopLayer(document.getElementById('dialog-day-drilldown'));
+  closeTopLayer(/** @type {HTMLDialogElement | null} */ (document.getElementById('dialog-day-drilldown')));
 }
 
+/**
+ * 按订单 ID 打开交易详情弹窗。
+ * @param {string | number} tradeId
+ * @returns {void}
+ */
 function openTradeDetailById(tradeId) {
   currentDetailTradeId = tradeId;
   // 类型安全查找：优先历史记录，次级持仓记录
@@ -206,28 +234,29 @@ function openTradeDetailById(tradeId) {
 
 function closeTradeDetail() {
   currentDetailTradeId = null;
-  closeTopLayer(document.getElementById('dialog-trade-detail'));
+  closeTopLayer(/** @type {HTMLDialogElement | null} */ (document.getElementById('dialog-trade-detail')));
 }
 
 function openShortcutsDialog() {
   openModalDialog('dialog-shortcuts');
 }
 function closeShortcutsDialog() {
-  closeTopLayer(document.getElementById('dialog-shortcuts'));
+  closeTopLayer(/** @type {HTMLDialogElement | null} */ (document.getElementById('dialog-shortcuts')));
 }
 
 function closeAllOpenDialogs() {
-  document.querySelectorAll('dialog.m3-dialog[open]').forEach(d => closeTopLayer(d));
+  /** @type {NodeListOf<HTMLDialogElement>} */ (document.querySelectorAll('dialog.m3-dialog[open]')).forEach(d => closeTopLayer(d));
 }
 
 //  Keyboard Shortcuts Listener (Protected against Ctrl/Meta & Input Conflict)
 window.addEventListener('keydown', (e) => {
-  const isInput = ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName) || e.target.isContentEditable;
+  const targetEl = e.target instanceof HTMLElement ? e.target : null;
+  const isInput = !!targetEl && (['INPUT', 'SELECT', 'TEXTAREA'].includes(targetEl.tagName) || targetEl.isContentEditable);
   const key = e.key.toUpperCase();
 
   // ESC 键对打开中的模态框由原生 <dialog> cancel 事件动画关闭；处于输入框时解除焦点
   if (key === 'ESCAPE') {
-    if (isInput) e.target.blur();
+    if (isInput && targetEl) targetEl.blur();
     return;
   }
 
@@ -302,9 +331,15 @@ function animateValue(id, start, end, duration=450) {
   obj._animId = window.requestAnimationFrame(step);
 }
 
+/**
+ * 格式化数字（对微单价币种自动扩展小数位）。
+ * @param {number | string | null | undefined} v
+ * @param {number} [dec]
+ * @returns {string}
+ */
 function fmt(v, dec=4) {
   if (v == null || v === '') return '--';
-  const n = parseFloat(v);
+  const n = parseFloat(String(v));
   if (isNaN(n)) return '--';
   // 微单价币种智能扩展小数位，防止 PEPE / DOGE 等显示为 0.0000
   if (Math.abs(n) > 0 && Math.abs(n) < 0.001) {
@@ -312,6 +347,11 @@ function fmt(v, dec=4) {
   }
   return n.toFixed(dec);
 }
+/**
+ * HTML 特殊字符转义。
+ * @param {unknown} s
+ * @returns {string}
+ */
 function escHtml(s) {
   if (s == null) return '';
   return String(s)
@@ -321,6 +361,11 @@ function escHtml(s) {
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 }
+/**
+ * 按 UTC 解析日期字符串或 Date 对象。
+ * @param {string | Date | null | undefined} s
+ * @returns {Date | null}
+ */
 function parseUTCDate(s) {
   if (!s) return null;
   if (s instanceof Date) return isNaN(s.getTime()) ? null : s;
@@ -331,16 +376,28 @@ function parseUTCDate(s) {
   return isNaN(d.getTime()) ? null : d;
 }
 
+/**
+ * 根据正负返回语义 CSS 类名。
+ * @param {number | string | null | undefined} v
+ * @returns {'zero' | 'pos' | 'neg'}
+ */
 function cls(v) {
-  const n = parseFloat(v);
+  const n = parseFloat(String(v));
   if (isNaN(n) || Math.abs(n) < 0.000001) return 'zero';
   return n > 0 ? 'pos' : 'neg';
 }
 
+/**
+ * 格式化时间展示。
+ * @param {string | Date | null | undefined} s
+ * @param {boolean} [withYear]
+ * @returns {string}
+ */
 function dt(s, withYear = false) {
   if (!s) return '--';
   const d = parseUTCDate(s);
-  if (!d) return s;
+  if (!d) return String(s);
+  /** @type {Intl.DateTimeFormatOptions} */
   const opts = { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' };
   if (withYear) opts.year = 'numeric';
   return d.toLocaleString('zh-CN', opts);
@@ -421,15 +478,27 @@ function mdParse(text) {
   return `<div class="md-content">${raw}</div>`;
 }
 
+/**
+ * 拉取 WebUI JSON API（自动附加 days 与 mock 查询参数）。
+ * @param {string} ep
+ * @param {{ background?: boolean }} [opts]
+ * @returns {Promise<any>}
+ */
 async function api(ep, { background = false } = {}) {
   const sep = ep.includes('?') ? '&' : '?';
   const r = await fetch(ep + sep + 'days=' + gDays + '&mock=' + gIsMock, {
     priority: background ? 'low' : 'auto',
   });
-  if (!r.ok) throw new Error(r.status);
+  if (!r.ok) throw new Error(String(r.status));
   return r.json();
 }
 
+/**
+ * 更新顶部连接状态徽章。
+ * @param {boolean} online
+ * @param {string} [customText]
+ * @returns {void}
+ */
 function setConnStatus(online, customText) {
   const el = document.getElementById('conn-badge');
   const txt = document.getElementById('conn-text');

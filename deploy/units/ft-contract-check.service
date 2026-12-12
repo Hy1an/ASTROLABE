@@ -1,8 +1,0 @@
-[Unit]
-Description=数据契约自检（brief_pack / weekly_pack）
-After=network-online.target
-
-[Service]
-Type=oneshot
-ExecStart=/usr/bin/python3 /srv/ft-dryrun/ops/contract_check.py --alert
-TimeoutStartSec=120

@@ -6,7 +6,7 @@ import sqlite3
 import threading
 import time
 
-from datetime import datetime, timezone, timedelta
+from datetime import datetime
 from pathlib import Path
 
 import urllib.error

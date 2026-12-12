@@ -1,53 +1,61 @@
 #!/usr/bin/env python3
 """policy.py —— 自主化策略单一真源（deploy/policy/autonomy.json 的读取器）。
 
-为什么要有它（2026-11-26）：用户要求「启用全流程自动化，放宽权限」。此前阈值写死在
-三个脚本里——autoapply.py 的 MIN_DSR/MAX_EVIDENCE_AGE_S、evidence_gate.py 的 6h TTL、
-opverbs.py 的 12 次/小时限流。调一次参数要改三处代码、还得三处对齐；现在阈值集中到
-一份 JSON（投放为 /srv/ft-dryrun/policy/autonomy.json），代码只读它。
-
-两条安全约束（代码级，policy 只能收紧不能放宽）：
+安全约束（代码级，policy 只能收紧不能放宽）：
   1. dry_run 必须为 true：policy 把 dry_run 写成 false 会被忽略并在 stderr 告警——
      "全自动"只在 dry-run 内成立，实盘开关永远人工；
-  2. human_only_verbs / forbidden_params 只能"加"：policy 里的清单与代码内建清单取并集，
-     删不掉 change.strategy / whitelist / halt.reset，也删不掉 dry_run / stake_amount 等。
-
-缺省行为与 2026-11-25 完全一致（DEFAULTS 就是当时的硬编码值），所以回滚 = 删掉 policy 文件。
-
-查找顺序：环境变量 AUTONOMY_POLICY → /srv/ft-dryrun/policy/autonomy.json →
-本仓库 deploy/policy/autonomy.json（本地测试）。
+  2. always_human_only_verbs / ai_forbidden_verbs / forbidden_params 只能追加，不能删除；
+  3. min_dsr_prob 严格限制为 [0.0, 1.0] 概率量纲（防把 Sharpe 比值误当 DSR 概率）。
 """
 import copy
 import json
+import math
 import os
 import sys
 
 DEFAULTS = {
     "version": 1,
     "autoapply": {
-        "enabled": True,
+        "enabled": False,
+        "mode": "proposal_only",
         "max_per_day": 1,
         "max_param_changes": 3,
         "evidence_kinds": ["calib_blend", "param_eval"],
         "evidence_verdicts": ["skill"],
-        "min_dsr": 0.95,
+        "min_dsr_prob": 0.95,
+        "no_widen": True,
         "max_evidence_age_days": 8,
         "min_global_windows": 100,
     },
-    "evidence_gate": {"tighten_max_step": 5, "tighten_ttl_hours": 6},
-    "farm": {"wake_mode": "cadence", "weekly_full_run": True, "max_wait_minutes": 110,
-             "wake_target": "", "wake_key": "", "wake_flag": "/root/worker-run/farm-now"},
+    "evidence_gate": {"tighten_max_step": 5, "tighten_ttl_hours": 12},
+    "farm": {
+        "wake_mode": "cadence",
+        "weekly_full_run": True,
+        "max_wait_minutes": 110,
+        "wake_target": "",
+        "wake_key": "",
+        "wake_flag": "/root/worker-run/farm-now",
+    },
     "opbus": {"rate_max_per_hour": 12, "rate_min_gap_sec": 30},
     "proposal": {"hermes_can_submit": True, "max_per_day": 1},
-    "hard_locks": {"dry_run": True, "human_only_verbs": [], "forbidden_params": []},
+    "hard_locks": {
+        "dry_run": True,
+        "ai_forbidden_verbs": [],
+        "always_human_only_verbs": [],
+        "forbidden_params": [],
+    },
 }
 
 # 代码内建红线：policy 只能追加，不能删除
-BASE_HUMAN_ONLY_VERBS = ("change.strategy", "whitelist", "halt.reset")
+BASE_ALWAYS_HUMAN_ONLY_VERBS = ("change.strategy", "whitelist", "halt.reset")
+BASE_AI_FORBIDDEN_VERBS = ("change.param", "change.strategy", "whitelist", "halt.reset")
+BASE_HUMAN_ONLY_VERBS = BASE_AI_FORBIDDEN_VERBS
 BASE_FORBIDDEN_PARAMS = ("dry_run", "stake_amount", "pairs", "strategy", "active_strategy")
 
-REPO_POLICY = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                           "..", "policy", "autonomy.json")
+REPO_POLICY = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "..", "policy", "autonomy.json",
+)
 HOST_POLICY = "/srv/ft-dryrun/policy/autonomy.json"
 
 _cache = {}
@@ -72,37 +80,95 @@ def _merge(base, override):
     return out
 
 
+def _normalize_policy(merged, raw=None):
+    aa = merged.setdefault("autoapply", {})
+    raw_aa = (raw or {}).get("autoapply", {}) if isinstance(raw, dict) else {}
+    if isinstance(raw_aa, dict) and "min_dsr_prob" in raw_aa:
+        raw_dsr = raw_aa.get("min_dsr_prob")
+    elif isinstance(raw_aa, dict) and "min_dsr" in raw_aa:
+        raw_dsr = raw_aa.get("min_dsr")
+    else:
+        raw_dsr = aa.get("min_dsr_prob")
+        if raw_dsr is None and "min_dsr" in aa:
+            raw_dsr = aa.get("min_dsr")
+    try:
+        dsr_prob = float(DEFAULTS["autoapply"]["min_dsr_prob"] if raw_dsr is None else raw_dsr)
+    except (TypeError, ValueError):
+        dsr_prob = float(DEFAULTS["autoapply"]["min_dsr_prob"])
+    if not math.isfinite(dsr_prob) or not (0.0 <= dsr_prob <= 1.0):
+        print("policy: min_dsr_prob=%r 超出 [0,1] 概率区间，已回落 0.95" % (raw_dsr,), file=sys.stderr)
+        dsr_prob = 0.95
+    aa["min_dsr_prob"] = dsr_prob
+    aa["min_dsr"] = dsr_prob
+
+    # 必须显式同时设 enabled=true 与 mode="armed" 才开闸，绝不把 proposal_only 自动升级为 armed
+    if aa.get("enabled") is True and aa.get("mode") == "armed":
+        aa["mode"] = "armed"
+    else:
+        aa["enabled"] = False
+        aa["mode"] = "proposal_only"
+
+    hl = merged.setdefault("hard_locks", {})
+    legacy_human = hl.get("human_only_verbs") or []
+    always_human = sorted(
+        set(BASE_ALWAYS_HUMAN_ONLY_VERBS)
+        | set(hl.get("always_human_only_verbs") or [])
+    )
+    ai_forbidden = sorted(
+        set(BASE_AI_FORBIDDEN_VERBS)
+        | set(BASE_HUMAN_ONLY_VERBS)
+        | set(hl.get("ai_forbidden_verbs") or [])
+        | set(always_human)
+        | set(legacy_human)
+    )
+    hl["always_human_only_verbs"] = always_human
+    hl["ai_forbidden_verbs"] = ai_forbidden
+    hl["human_only_verbs"] = list(ai_forbidden)
+    hl["forbidden_params"] = sorted(set(BASE_FORBIDDEN_PARAMS) | set(hl.get("forbidden_params") or []))
+    if hl.get("dry_run") is not True:
+        print("policy: 拒绝把 dry_run 设为非 true（实盘开关永远人工）——已回落为 true", file=sys.stderr)
+        hl["dry_run"] = True
+    return merged
+
+
+def _fail_closed_policy(reason):
+    """文件存在但损坏/非 JSON 对象时 Fail-Closed：强制关闭自动化并保持最严红线。"""
+    doc = _normalize_policy(copy.deepcopy(DEFAULTS))
+    doc["autoapply"]["enabled"] = False
+    doc["autoapply"]["mode"] = "proposal_only"
+    doc["hard_locks"]["dry_run"] = True
+    doc["_load_error"] = str(reason)[:200]
+    return doc
+
+
 def load(path=None):
-    """读 policy 并合并到 DEFAULTS；返回 (dict, source_path or None)。结果按路径缓存。"""
+    """读 policy 并合并到 DEFAULTS；返回 (深拷贝 dict, source_path or None)。"""
     cand = [path] if path else candidates()
     for p in cand:
         if p and os.path.isfile(p):
             key = os.path.abspath(p)
             if key in _cache:
-                return _cache[key]
+                doc, src = _cache[key]
+                return copy.deepcopy(doc), src
             try:
                 with open(p, encoding="utf-8") as fh:
                     raw = json.load(fh)
+                if not isinstance(raw, dict):
+                    raise ValueError("policy root must be JSON object")
+                merged = _normalize_policy(_merge(DEFAULTS, raw), raw)
             except Exception as exc:  # noqa: BLE001
-                print("policy: 解析失败 %s: %s（用默认值）" % (p, exc), file=sys.stderr)
-                continue
-            merged = _merge(DEFAULTS, raw)
-            merged["hard_locks"]["human_only_verbs"] = sorted(
-                set(BASE_HUMAN_ONLY_VERBS) | set(merged["hard_locks"].get("human_only_verbs") or []))
-            merged["hard_locks"]["forbidden_params"] = sorted(
-                set(BASE_FORBIDDEN_PARAMS) | set(merged["hard_locks"].get("forbidden_params") or []))
-            if merged["hard_locks"].get("dry_run") is not True:
-                print("policy: 拒绝把 dry_run 设为非 true（实盘开关永远人工）——已回落为 true",
-                      file=sys.stderr)
-                merged["hard_locks"]["dry_run"] = True
+                print("policy: 解析失败 %s: %s（Fail-Closed：关闭 autoapply）" % (p, exc), file=sys.stderr)
+                return _fail_closed_policy(exc), key
             _cache[key] = (merged, key)
-            return _cache[key]
-    _cache[None] = (copy.deepcopy(DEFAULTS), None)
-    return _cache[None]
+            return copy.deepcopy(merged), key
+    if None not in _cache:
+        _cache[None] = (_normalize_policy(copy.deepcopy(DEFAULTS)), None)
+    doc, src = _cache[None]
+    return copy.deepcopy(doc), src
 
 
 def section(name):
-    return load()[0].get(name) or {}
+    return copy.deepcopy(load()[0].get(name) or {})
 
 
 def autoapply():
@@ -132,15 +198,24 @@ def source():
 def summary():
     """一行摘要，供 readiness/晨报展示"当前放宽到什么程度"。"""
     a, e, f, o = autoapply(), evidence_gate(), farm(), opbus()
-    return ("autoapply=%s/%d/天 dsr>=%.2f 证据<=%dd verdict=%s | gate TTL=%dh | "
-            "farm=%s | opbus=%d/h %ds"
-            % (a.get("enabled"), a.get("max_per_day"), a.get("min_dsr"),
-               a.get("max_evidence_age_days"), "/".join(a.get("evidence_verdicts") or []),
-               e.get("tighten_ttl_hours"), f.get("wake_mode"),
-               o.get("rate_max_per_hour"), o.get("rate_min_gap_sec")))
+    return (
+        "autoapply=%s(%s)/%d/天 dsr_prob>=%.2f 证据<=%dd verdict=%s | gate TTL=%dh | "
+        "farm=%s | opbus=%d/h %ds"
+        % (
+            a.get("enabled"),
+            a.get("mode"),
+            a.get("max_per_day"),
+            a.get("min_dsr_prob", 0.95),
+            a.get("max_evidence_age_days"),
+            "/".join(a.get("evidence_verdicts") or []),
+            e.get("tighten_ttl_hours"),
+            f.get("wake_mode"),
+            o.get("rate_max_per_hour"),
+            o.get("rate_min_gap_sec"),
+        )
+    )
 
 
 if __name__ == "__main__":
     pol, src = load()
-    print(json.dumps({"source": src, "summary": summary(), "policy": pol},
-                     ensure_ascii=False, indent=1))
+    print(json.dumps({"source": src, "summary": summary(), "policy": pol}, ensure_ascii=False, indent=1))

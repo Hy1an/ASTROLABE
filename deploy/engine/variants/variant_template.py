@@ -1,7 +1,6 @@
 # AST 变量类型变异体（农场回测专用）
 # 纯计算模板（gate 干净版）：不许 import os / 不许读写文件 / 不许网络。
 # 只改「参数」和「populate_entry_trend / populate_exit_trend 里的逻辑」。
-from datetime import datetime, timedelta, timezone
 
 import talib.abstract as ta
 from pandas import DataFrame

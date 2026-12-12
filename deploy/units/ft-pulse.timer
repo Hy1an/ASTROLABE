@@ -1,0 +1,11 @@
+[Unit]
+Description=每 5 分钟运行 ft-pulse（合并 live-status / budget-guard / hermes-wake）
+
+[Timer]
+OnBootSec=2min
+OnCalendar=*:0/5
+AccuracySec=30s
+Unit=ft-pulse.service
+
+[Install]
+WantedBy=timers.target

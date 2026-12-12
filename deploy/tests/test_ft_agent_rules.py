@@ -68,7 +68,7 @@ def base_ctx():
     }
 
 
-def test_engine():
+def _check_engine():
     ctx = base_ctx()
     case("正常：引擎无发现", codes(agent.check_engine(ctx)), [])
 
@@ -88,7 +88,7 @@ def test_engine():
     case("trades 列表格式兼容", codes(agent.check_engine(ctx)), [])
 
 
-def test_health():
+def _check_health():
     ctx = base_ctx()
     f = [x for x in agent.check_health(ctx) if x["code"] != "no_backup"]
     case("新鲜度正常时无行情/日报告警", [x["code"] for x in f], [])
@@ -112,7 +112,7 @@ def test_health():
     case("回撤 35% -> critical", [x["code"] for x in agent.check_health(ctx) if "draw" in x["code"]], ["deep_drawdown"])
 
 
-def test_timers_services_and_hermes():
+def _check_timers_services_and_hermes():
     case("EXPECTED_TIMERS 包含 ft-tests.timer", "ft-tests.timer" in agent.EXPECTED_TIMERS, True)
 
     ctx = base_ctx()
@@ -138,7 +138,7 @@ def test_timers_services_and_hermes():
     case("Hermes 网关停机 -> hermes_gateway_down", codes(agent.check_hermes_gateway(ctx)), ["hermes_gateway_down"])
 
 
-def test_halt():
+def _check_halt():
     ctx = base_ctx()
     ctx["halt_events_tail"] = "\n".join([
         json.dumps({"event": "halt", "halt_id": "h1", "reason": "peak_drawdown_halt"}),
@@ -154,7 +154,7 @@ def test_halt():
     case("台账损坏不崩", codes(agent.check_halt(ctx)), [])
 
 
-def test_alerts():
+def _check_alerts():
     ctx = base_ctx()
     case("通道就绪且无积压 -> 不报", codes(agent.check_alerts(ctx)), [])
 
@@ -168,7 +168,7 @@ def test_alerts():
     case("积压 >=20 -> warn", codes(agent.check_alerts(ctx)), ["alerts_backlog"])
 
 
-def test_host():
+def _check_host():
     ctx = base_ctx()
     f = [x for x in agent.check_host(ctx) if x["code"] != "warp_stale"]
     case("主机正常", [x["code"] for x in f], [])
@@ -186,7 +186,7 @@ def test_host():
     case("时钟未同步", [x["code"] for x in agent.check_host(ctx) if x["code"] == "clock_unsynced"], ["clock_unsynced"])
 
 
-def test_logs():
+def _check_logs():
     ctx = base_ctx(); ctx["log_tail"] = "Traceback (most recent call last):"
     case("日志有 Traceback", codes(agent.check_logs(ctx)), ["log_traceback"])
 
@@ -197,7 +197,7 @@ def test_logs():
     case("日志干净", codes(agent.check_logs(ctx)), [])
 
 
-def test_order():
+def _check_order():
     ctx = base_ctx()
     ctx["config"]["dry_run"] = False
     ctx["log_tail"] = "Traceback (most recent call last):"
@@ -208,7 +208,7 @@ def test_order():
     case("采集部分失败要显式报出来", "collector_partial" in codes(agent.run_rules(ctx)), True)
 
 
-def test_no_write_paths():
+def _check_no_write_paths():
     src = Path(agent.__file__).read_text(encoding="utf-8")
     banned = ["/forceenter", "/forceexit", "/reload_config", "/blacklist", "/delete",
               "?trade_id=", "/stop", "/pause"]
@@ -223,7 +223,7 @@ def test_no_write_paths():
     case("不含提币关键词", [w for w in ["withdraw", "transfer", "apiSecret", "apiKey"] if w in src], [])
 
 
-def test_single_node_mode():
+def _check_single_node_mode():
     ctx = base_ctx()
     ctx["timers"].pop("primary-watch-backup.timer", None)
     old = os.environ.get("FT_SINGLE_NODE")
@@ -240,12 +240,18 @@ def test_single_node_mode():
 
 
 def main():
-    for fn in (test_engine, test_health, test_timers_services_and_hermes, test_halt,
-               test_alerts, test_logs, test_host, test_order, test_no_write_paths,
-               test_single_node_mode):
+    global PASS, FAIL
+    PASS = FAIL = 0
+    for fn in (_check_engine, _check_health, _check_timers_services_and_hermes, _check_halt,
+               _check_alerts, _check_logs, _check_host, _check_order, _check_no_write_paths,
+               _check_single_node_mode):
         fn()
     print("\n%d passed, %d failed" % (PASS, FAIL))
     return 0 if FAIL == 0 else 1
+
+
+def test_ft_agent_rules_contract():
+    assert main() == 0
 
 
 if __name__ == "__main__":

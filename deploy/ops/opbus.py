@@ -1,51 +1,30 @@
 #!/usr/bin/env python3
 """opbus.py —— Hermes 运维请求执行总线（主机侧唯一执行体）。
 
-为什么需要它
-------------
-Hermes 跑在 docker 沙箱里，**物理上碰不到主机**（只读挂载 reports/strategies/freeze，
-唯一可写面是 farm/staging）。要把「中枢」做实，不能给沙箱 root shell，而是给它一个
-**受控请求通道**：Hermes 往 request/ 里写 JSON → 本脚本校验+执行+写 result/。
-
-同一条链路已经在 `farm_propose.py`（staging → queue）上跑了一个月，这里把它泛化到运维面。
-
-协议
-----
-请求（`/srv/ft-dryrun/opbus/request/<id>.json`，Hermes 可写）：
-    {"id": "h-20261120-2030-a1b2", "verb": "selfcheck",
-     "args": {}, "reason": "用户问系统状态"}
-
-结果（`/srv/ft-dryrun/opbus/result/<id>.json`，Hermes 只读）：
-    {"id": ..., "verb": ..., "ok": true, "rc": 0,
-     "started_at": ..., "finished_at": ..., "duration_ms": 812,
-     "output": "…", "truncated": false}
-
-拒绝（`/srv/ft-dryrun/opbus/rejected/<id>.json`）：带 why，同样 Hermes 可读。
-
-安全
-----
-1. 只执行 `opverbs.VERBS` 里的固定 argv —— 无 shell 拼接、无字符串插值；
-2. L1 动词一律拒绝；
-3. WRITE 动词受速率限制（每小时 12 次、间隔 ≥30 秒），超限拒绝并告警；
-4. 全部动作写 `opbus/audit.jsonl`；失败/拒绝走 `alert.py`；
-5. 单实例（flock），输出截断到 8KB，超时按动词定义。
-
-用法
-----
-    python3 opbus.py --once        # 扫一遍请求目录并退出（systemd 由 path unit 触发）
-    python3 opbus.py --catalog     # 打印 Hermes 可用的动词清单
-    python3 opbus.py --selftest    # 内置自检（不执行任何真实动作）
+安全边界：
+  1. 对 request/ 使用 lstat + S_ISREG + O_RDONLY|O_NOFOLLOW|O_NONBLOCK + fstat 防 FIFO 死锁与 symlink 穿透；
+  2. 只执行 opverbs.VERBS 固定 argv（validate() 无写盘副作用，先限流再执行）；
+  3. L1 动词（L1Error / policy）一律拒绝；WRITE 动词按 d.get("rate", True) 限流（rate.json 损坏 Fail-Closed）；
+  4. 去重 id + 带时间戳 done/ 归档，防止重放覆盖历史取证；
+  5. once() 在持锁期间有限次排空队列并隔离连续异常文件，防止热点死循环。
 """
 
 import argparse
-import fcntl
 import json
 import os
 import re
+import signal
+import stat
 import subprocess
 import sys
+import threading
 import time
 from datetime import datetime, timezone
+
+try:
+    import fcntl
+except ImportError:  # Windows 单测环境降级
+    fcntl = None
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import opverbs  # noqa: E402
@@ -61,8 +40,65 @@ RATE = os.path.join(ROOT, "rate.json")
 ALERT = "/srv/ft-dryrun/ops/alert.py"
 
 MAX_OUTPUT = 8192
+MAX_PIPE_BYTES = 131072
 ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 MAX_REQ_BYTES = 16384
+
+
+def _read_bounded_stream(stream, limit, sink):
+    chunks = []
+    total = 0
+    overflow = False
+    try:
+        while True:
+            buf = stream.read(4096)
+            if not buf:
+                break
+            total += len(buf)
+            if not overflow:
+                remain = limit - sum(len(c) for c in chunks)
+                if remain > 0:
+                    chunks.append(buf[:remain])
+                if total > limit:
+                    overflow = True
+    finally:
+        try:
+            stream.close()
+        except OSError:
+            pass
+    sink.append((b"".join(chunks), total, overflow))
+
+
+def _run_bounded(argv, timeout, max_bytes=MAX_PIPE_BYTES):
+    """分块受限读取子进程 stdout/stderr；POSIX 下独立进程组以便超时一并清杀后代进程。"""
+    kw = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE}
+    if os.name == "posix":
+        kw["start_new_session"] = True
+    proc = subprocess.Popen(argv, **kw)
+    out_box, err_box = [], []
+    t_out = threading.Thread(target=_read_bounded_stream, args=(proc.stdout, max_bytes, out_box), daemon=True)
+    t_err = threading.Thread(target=_read_bounded_stream, args=(proc.stderr, max_bytes, err_box), daemon=True)
+    t_out.start()
+    t_err.start()
+    try:
+        rc = proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        try:
+            if os.name == "posix":
+                os.killpg(proc.pid, signal.SIGKILL)
+            else:
+                proc.kill()
+        except OSError:
+            proc.kill()
+        proc.wait()
+        t_out.join(timeout=1)
+        t_err.join(timeout=1)
+        raise
+    t_out.join(timeout=2)
+    t_err.join(timeout=2)
+    raw_out, _, _ = out_box[0] if out_box else (b"", 0, False)
+    raw_err, _, _ = err_box[0] if err_box else (b"", 0, False)
+    return rc, raw_out, raw_err
 
 
 def now_iso():
@@ -89,21 +125,21 @@ def audit(event, **kw):
 
 
 def notify(tag, msg, level=None):
-    """发告警。级别由 notify_policy 按 tag 决定，这里只在需要强制时传 level。"""
+    """发告警（非关键场景不长阻塞主循环，短超时失败静默）。"""
     if not os.path.isfile(ALERT):
         return
     cmd = [sys.executable, ALERT, tag, msg]
     if level:
         cmd += ["--level", level]
     try:
-        subprocess.run(cmd, timeout=45,
+        subprocess.run(cmd, timeout=15,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except Exception:
         pass
 
 
 def write_json(path, obj):
-    tmp = path + ".tmp"
+    tmp = "%s.tmp.%d" % (path, os.getpid())
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(obj, f, ensure_ascii=False, indent=1)
     os.replace(tmp, path)
@@ -113,19 +149,61 @@ def write_json(path, obj):
         pass
 
 
+def _archive_done(req_path, name):
+    stem = name[:-5] if name.endswith(".json") else name
+    stamp = int(time.time() * 1000)
+    dst = os.path.join(DONE, "%s.%d.json" % (stem, stamp))
+    os.replace(req_path, dst)
+
+
+def _read_regular_request(req_path):
+    """安全读取请求常规文件（防 FIFO 死锁、symlink 逃逸、超大载荷）。"""
+    st = os.lstat(req_path)
+    if not stat.S_ISREG(st.st_mode):
+        raise ValueError("非常规文件（禁止 symlink / FIFO / 设备文件）")
+    if st.st_size > MAX_REQ_BYTES:
+        raise ValueError("请求过大（%d > %d 字节）" % (st.st_size, MAX_REQ_BYTES))
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    fd = os.open(req_path, flags)
+    try:
+        fst = os.fstat(fd)
+        if not stat.S_ISREG(fst.st_mode):
+            raise ValueError("打开后检测到非常规文件")
+        with os.fdopen(fd, "rb") as f:
+            fd = -1
+            raw = f.read(MAX_REQ_BYTES + 1)
+    finally:
+        if fd >= 0:
+            os.close(fd)
+    if len(raw) > MAX_REQ_BYTES:
+        raise ValueError("请求读取超限（> %d 字节）" % MAX_REQ_BYTES)
+    return raw.decode("utf-8")
+
+
 # 速率限制
 
 def rate_check_and_consume(verb):
-    """WRITE 动词限流。返回 (ok, why)。"""
+    """WRITE 动词限流。rate.json 损坏时 Fail-Closed。返回 (ok, why)。"""
+    if opverbs.RATE_MAX_PER_HOUR <= 0:
+        return False, "写操作配额为 0（已禁用写动作）"
     data = {}
-    try:
-        with open(RATE, encoding="utf-8") as f:
-            data = json.load(f) or {}
-    except Exception:
-        data = {}
+    if os.path.exists(RATE):
+        try:
+            with open(RATE, encoding="utf-8") as f:
+                data = json.load(f)
+            if not isinstance(data, dict):
+                raise ValueError("rate.json root not dict")
+        except Exception as exc:  # noqa: BLE001
+            return False, "限流台账损坏（Fail-Closed）：%s" % exc
     now = time.time()
-    hist = [t for t in (data.get("writes") or []) if now - t < 3600]
-    last = data.get("last_write") or 0
+    raw_writes = data.get("writes")
+    if raw_writes is not None and not isinstance(raw_writes, list):
+        return False, "限流台账 writes 非列表（Fail-Closed）"
+    raw_last = data.get("last_write", 0)
+    if isinstance(raw_last, bool) or not isinstance(raw_last, (int, float)):
+        return False, "限流台账 last_write 非数值（Fail-Closed）"
+    hist = [t for t in (raw_writes or []) if not isinstance(t, bool) and isinstance(t, (int, float)) and now - t < 3600]
+    last = float(raw_last or 0)
     if len(hist) >= opverbs.RATE_MAX_PER_HOUR:
         return False, "每小时写操作已达上限 %d 次" % opverbs.RATE_MAX_PER_HOUR
     if last and now - last < opverbs.RATE_MIN_GAP_SEC:
@@ -136,8 +214,8 @@ def rate_check_and_consume(verb):
     data["last_write"] = now
     try:
         write_json(RATE, data)
-    except OSError:
-        pass
+    except OSError as exc:
+        return False, "限流台账写入失败（Fail-Closed）：%s" % exc
     return True, ""
 
 
@@ -147,55 +225,80 @@ def run_request(req_path):
     name = os.path.basename(req_path)
     rid = name[:-5] if name.endswith(".json") else name
     if not ID_RE.match(rid):
-        write_json(os.path.join(REJ, name), {"id": rid, "ok": False, "why": "非法 id"})
-        os.replace(req_path, os.path.join(DONE, name))
+        write_json(os.path.join(REJ, "%s.%d.json" % (re.sub(r"[^A-Za-z0-9_.-]", "_", rid)[:40] or "bad", int(time.time() * 1000))),
+                   {"id": rid, "ok": False, "why": "非法 id", "at": now_iso()})
+        try:
+            _archive_done(req_path, name)
+        except OSError:
+            pass
         return
 
-    if os.path.getsize(req_path) > MAX_REQ_BYTES:
-        write_json(os.path.join(REJ, name), {"id": rid, "ok": False, "why": "请求过大"})
-        os.replace(req_path, os.path.join(DONE, name))
+    res_p = os.path.join(RES, rid + ".json")
+    rej_p = os.path.join(REJ, name)
+    if os.path.exists(res_p) or os.path.exists(rej_p):
+        why = "重复请求 id=%s（禁止覆盖历史取证）" % rid
+        write_json(os.path.join(REJ, "%s.dup.%d.json" % (rid, int(time.time() * 1000))),
+                   {"id": rid, "ok": False, "why": why, "at": now_iso()})
+        audit("reject", id=rid, why="duplicate_id")
+        try:
+            _archive_done(req_path, name)
+        except OSError:
+            pass
         return
 
     try:
-        with open(req_path, encoding="utf-8") as f:
-            req = json.load(f)
+        raw_text = _read_regular_request(req_path)
+    except Exception as exc:  # noqa: BLE001
+        why = "非常规或非法请求文件：%s" % exc
+        write_json(rej_p, {"id": rid, "ok": False, "why": why, "at": now_iso()})
+        audit("reject", id=rid, why="unsafe_file")
+        notify("opbus-reject", "Hermes 投递异常请求文件（%s）：%s" % (rid, exc))
+        try:
+            os.unlink(req_path)
+        except OSError:
+            pass
+        return
+
+    try:
+        req = json.loads(raw_text)
         d, argv, reason, verb = opverbs.validate(req)
     except opverbs.ArgError as exc:
-        write_json(os.path.join(REJ, name), {"id": rid, "ok": False, "why": str(exc),
-                                             "at": now_iso()})
+        write_json(rej_p, {"id": rid, "ok": False, "why": str(exc), "at": now_iso()})
         audit("reject", id=rid, why=str(exc))
-        if "L1" in str(exc):
+        if isinstance(exc, opverbs.L1Error):
             notify("opbus-l1", "Hermes 试图执行 L1 动作（%s）：%s" % (rid, exc))
         else:
             notify("opbus-reject", "Hermes 请求被拒（%s）：%s" % (rid, exc))
-        os.replace(req_path, os.path.join(DONE, name))
+        _archive_done(req_path, name)
         return
     except Exception as exc:  # noqa: BLE001
-        write_json(os.path.join(REJ, name), {"id": rid, "ok": False,
-                                             "why": "请求解析失败：%s" % exc, "at": now_iso()})
+        write_json(rej_p, {"id": rid, "ok": False,
+                           "why": "请求解析失败：%s" % exc, "at": now_iso()})
         audit("reject", id=rid, why="parse")
-        os.replace(req_path, os.path.join(DONE, name))
+        _archive_done(req_path, name)
         return
 
-    # 留痕类动词永不限流：限流留痕 = 让动作没有记录，这是最坏的结果
-    if d["risk"] == opverbs.WRITE and verb != "decide.log":
+    if d["risk"] == opverbs.WRITE and d.get("rate", True):
         ok, why = rate_check_and_consume(verb)
         if not ok:
-            write_json(os.path.join(REJ, name), {"id": rid, "ok": False, "why": why,
-                                                 "at": now_iso()})
+            write_json(rej_p, {"id": rid, "ok": False, "why": why, "at": now_iso()})
             audit("ratelimit", id=rid, verb=verb, why=why)
             notify("opbus-ratelimit", "写入限流拒绝（%s / %s）：%s" % (rid, verb, why))
-            os.replace(req_path, os.path.join(DONE, name))
+            _archive_done(req_path, name)
             return
 
     started = now_iso()
     t0 = time.time()
+    # 执行前先持久化占坑记录，防止副作用已发生但写 result 失败导致重放再次执行
+    write_json(res_p, {
+        "id": rid, "verb": verb, "risk": d["risk"], "status": "inflight",
+        "ok": False, "started_at": started, "reason": reason,
+    })
     rc, out, timed_out = 1, "", False
     try:
-        p = subprocess.run(argv, capture_output=True, timeout=d["timeout"])
-        rc = p.returncode
-        out = (p.stdout or b"").decode("utf-8", "replace")
-        err = (p.stderr or b"").decode("utf-8", "replace")
+        rc, raw_out, raw_err = _run_bounded(argv, timeout=d["timeout"])
+        out = raw_out.decode("utf-8", "replace")
+        err = raw_err.decode("utf-8", "replace")
         if err.strip():
             out += ("\n--- stderr ---\n" + err)
     except subprocess.TimeoutExpired:
@@ -207,18 +310,17 @@ def run_request(req_path):
     dur = int((time.time() - t0) * 1000)
     truncated = len(out) > MAX_OUTPUT
     if truncated:
-        out = out[:MAX_OUTPUT] + "\n…（截断，共 %d 字节）" % len(out)
+        out = out[:MAX_OUTPUT] + "\n…（截断，共 %d 字符 / %d 字节）" % (
+            len(out), len(out.encode("utf-8", "replace")))
 
     res = {"id": rid, "verb": verb, "risk": d["risk"], "ok": rc == 0 and not timed_out,
            "rc": rc, "timed_out": timed_out, "argv": argv,
            "reason": reason, "started_at": started, "finished_at": now_iso(),
            "duration_ms": dur, "output": out, "truncated": truncated}
-    write_json(os.path.join(RES, rid + ".json"), res)
+    write_json(res_p, res)
     audit("exec", id=rid, verb=verb, risk=d["risk"], rc=rc, dur_ms=dur, reason=reason)
 
     if d["risk"] == opverbs.WRITE:
-        # 成功不再打扰用户（QUIET-1）：进 opbus-ok(info) 只落盘，进晨报汇总；
-        # 失败才升 high，进每小时合并。
         if res["ok"]:
             notify("opbus-ok", "Hermes 写操作 %s（%s）rc=0，耗时 %dms" % (verb, rid, dur))
         else:
@@ -226,21 +328,34 @@ def run_request(req_path):
     if not res["ok"] and d["risk"] != opverbs.WRITE:
         audit("exec-failed", id=rid, verb=verb, rc=rc)
 
-    os.replace(req_path, os.path.join(DONE, name))
+    _archive_done(req_path, name)
 
 
-def once():
+def once(max_rounds=10, max_items=100):
+    """持锁期间有限次排空 request/；对致命异常文件隔离计数，避免无限重扫。"""
     ensure_dirs()
     n = 0
-    for name in sorted(os.listdir(REQ)):
-        if not name.endswith(".json"):
-            continue
-        p = os.path.join(REQ, name)
-        try:
-            run_request(p)
-            n += 1
-        except Exception as exc:  # noqa: BLE001
-            audit("fatal", file=name, err=str(exc)[:200])
+    seen_fatal = set()
+    for _ in range(max_rounds):
+        batch = [x for x in sorted(os.listdir(REQ)) if x.endswith(".json") and x not in seen_fatal]
+        if not batch or n >= max_items:
+            break
+        for name in batch:
+            if n >= max_items:
+                break
+            p = os.path.join(REQ, name)
+            try:
+                run_request(p)
+                n += 1
+                if os.path.lexists(p):
+                    seen_fatal.add(name)
+            except Exception as exc:  # noqa: BLE001
+                seen_fatal.add(name)
+                audit("fatal", file=name, err=str(exc)[:200])
+                try:
+                    _archive_done(p, name)
+                except OSError:
+                    pass
     return n
 
 
@@ -253,6 +368,7 @@ def selftest():
         ({"verb": "logs", "args": {"name": "cycle", "lines": 10}}, True),
         ({"verb": "logs", "args": {"name": "cycle", "lines": 9999}}, False),
         ({"verb": "ctl.kill", "args": {}}, False),
+        ({"verb": "ctl.kill", "args": {"reason": "紧急刹车条件校验"}}, True),
         ({"verb": "change.param", "args": {}}, False),
         ({"verb": "rm -rf /", "args": {}}, False),
         ({"verb": "ctl.pause", "args": {"reason": "用户要求暂停入场"}}, True),
@@ -292,12 +408,15 @@ def main():
         return selftest()
 
     ensure_dirs()
-    with open(LOCK, "w") as lk:
-        try:
-            fcntl.flock(lk, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            return 0  # 已有实例在跑
+    if fcntl is None:
         n = once()
+    else:
+        with open(LOCK, "w") as lk:
+            try:
+                fcntl.flock(lk, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return 0  # 已有实例在跑
+            n = once()
     if n:
         print("processed %d request(s)" % n)
     return 0

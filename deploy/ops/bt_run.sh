@@ -1,7 +1,7 @@
 #!/bin/sh
 # bt_run.sh —— Hermes 的即时回测（只读计算，固定白名单，结果进 reports/farm/ad-hoc）
 # 用法：bt_run.sh <strategy_base> <timerange> [variant]
-#   strategy_base: EmaBreakout | staging_strategies 里的变体类名
+#   strategy_base: EmaBreakout | EmaBreakoutBreadth | staging_strategies 里的变体类名
 #   timerange    : YYYYMMDD- 或 YYYYMMDD-YYYYMMDD
 set -u
 STRAT="$1"
@@ -19,6 +19,7 @@ if [ "$KIND" = "variant" ]; then
     mkdir -p "$APP/user_data/varstrat" || exit 2
     SRC="$APP/farm/staging_strategies/$STRAT.py"
     [ -f "$SRC" ] || { echo "变体不存在: $SRC" >&2; exit 2; }
+    /usr/bin/python3 "$APP/ops/strategy_gate.py" check "$SRC" || { echo "变体未通过 strategy_gate 静态门禁" >&2; exit 2; }
     cp "$SRC" "$APP/user_data/varstrat/$STRAT.py" || exit 2
     SP="--strategy-path /freqtrade/user_data/varstrat"
 fi

@@ -1,12 +1,11 @@
 """交易聚合指标与 /api/status 聚合：只做计算与裁剪，不碰 HTTP。"""
-import os
 import threading
 
 from datetime import datetime, timezone, timedelta
 
 from . import config, paths
 from . import mock as mock_data
-from .loaders import dbq, engine_get, get_frozen_pairs, live_trades_count, parallel_map, rj, rjl
+from .loaders import dbq, engine_get, get_frozen_pairs, parallel_map, rj, rjl
 
 # /api/bundle 一次请求会从 5 个面板分别要同一批已平仓交易（summary/daily/equity/pairs/history）。
 # 这里给请求期加一层记忆：同一 (days, mock) 只查一次库，各面板复用同一批行，输出逐字节不变。

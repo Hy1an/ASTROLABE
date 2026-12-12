@@ -1,7 +1,7 @@
 {
   "version": "v4.9",
   "frozen_at": "2026-11-18T07:58:30Z",
-  "strategy_sha256": "3d2ea999d88a33fc6ec06d974ab8dff1541134c674b7ae36119621f5ce5a7f80",
+  "strategy_sha256": "dd6de15dde1cf6db6588e5b9423a83f6fe241fd5cc60b57d78f838f270121f53",
   "config_sha256": "fe0667d12d07a03caa0b3b8d98733f5387ceea25b3fc33119a368dd1c8d88bde",
   "image": "freqtradeorg/freqtrade@sha256:bd52747f04d0472ea326480e4800dbaf9dda0313b04e511fe518d04e108c817b",
   "pairs": [
@@ -159,5 +159,6 @@
     }
   ],
   "active_strategy": "EmaBreakoutBreadth",
-  "active_strategy_sha256": "985244e431d469be5419c579352e853ddd53817dc48647c78bd0e897b8a6cd83"
+  "active_strategy_sha256": "fbefbc9670a72b5279c1d54b20ed2cfa47d3cffc92a340c9aef51773c2bef0a8",
+  "strategy_mixins_sha256": "149348e8b5dd242416c91f08e0fe2f3d6e02a98b04e3337c6cca7695bf1c294f"
 }

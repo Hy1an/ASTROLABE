@@ -1,0 +1,12 @@
+[Unit]
+Description=ASTROLABE 5 分钟轻量脉搏守卫（live_status + 15m budget_guard + hermes_wake）
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/srv/ft-dryrun
+ExecStart=/srv/ft-dryrun/ops/pulse.sh
+TimeoutStartSec=480
+Nice=10
+SyslogIdentifier=ft-pulse

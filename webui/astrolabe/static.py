@@ -38,9 +38,9 @@ FAVICON_SVG = (
 
 
 def index_etag(path):
-    """index.html 的 ETag：文件变了或默认模式变了都要失效。"""
+    """index.html 的 ETag：采用纳秒级 mtime，文件变了或默认模式变了立即失效。"""
     st = os.stat(path)
-    raw_tag = f"{int(st.st_mtime)}-{st.st_size}-{config.DEFAULT_MODE}".encode("utf-8")
+    raw_tag = f"{st.st_mtime_ns}-{st.st_size}-{config.DEFAULT_MODE}".encode("utf-8")
     return '"%s"' % hashlib.sha1(raw_tag).hexdigest()[:16]
 
 
@@ -66,13 +66,28 @@ def serve_favicon(ctx):
     ctx.svg(FAVICON_SVG.encode("utf-8"))
 
 
+def _safe_static_path(subdir, req_rel):
+    base = os.path.realpath(os.path.join(paths.WEB_DIR, subdir))
+    norm_rel = os.path.normpath(req_rel)
+    if not norm_rel or norm_rel in (".", "..") or norm_rel.startswith("..") or os.path.isabs(norm_rel):
+        return None
+    candidate = os.path.join(base, norm_rel)
+    if os.path.islink(candidate):
+        return None
+    real_full = os.path.realpath(candidate)
+    try:
+        inside = os.path.commonpath([base, real_full]) == base and real_full != base
+    except ValueError:
+        inside = False
+    return real_full if inside else None
+
+
 def serve_vendor(ctx):
-    """GET /vendor/*：本地静态资源（图表引擎 / 字体），越界一律 403，缺文件 404。"""
-    rel = os.path.normpath(ctx.ep[len("/vendor/"):])
-    if rel.startswith("..") or os.path.isabs(rel):
+    """GET /vendor/*：本地静态资源（图表引擎 / 字体），越界/符号链接逃逸一律 403，缺文件 404。"""
+    full = _safe_static_path(VENDOR_DIR, ctx.ep[len("/vendor/"):])
+    if full is None:
         ctx.forbidden()
         return
-    full = os.path.join(paths.WEB_DIR, VENDOR_DIR, rel)
     ct = VENDOR_MIME.get(os.path.splitext(full)[1].lower())
     if ct and os.path.isfile(full):
         ctx.file(full, ct, CACHE_IMMUTABLE)
@@ -82,11 +97,10 @@ def serve_vendor(ctx):
 
 def serve_asset(ctx):
     """GET /assets/*：前端外部化脚本与样式（app.css + 6 个全局脚本）。"""
-    rel = os.path.normpath(ctx.ep[len("/assets/"):])
-    if not rel or rel in (".", "..") or rel.startswith("..") or os.path.isabs(rel):
+    full = _safe_static_path(ASSETS_DIR, ctx.ep[len("/assets/"):])
+    if full is None:
         ctx.forbidden()
         return
-    full = os.path.join(paths.WEB_DIR, ASSETS_DIR, rel)
     ct = ASSET_MIME.get(os.path.splitext(full)[1].lower())
     if ct and os.path.isfile(full):
         ctx.file(full, ct, CACHE_REVALIDATE)

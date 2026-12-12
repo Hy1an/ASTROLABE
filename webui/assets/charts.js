@@ -1,4 +1,10 @@
+// @ts-check
 //  Chart Defaults & Helpers
+/**
+ * 格式化坐标轴 USDT 数值。
+ * @param {number | string} v
+ * @returns {string}
+ */
 function fmtAxisU(v) {
   const n = Number(v);
   if (!Number.isFinite(n)) return '';
@@ -16,7 +22,13 @@ function _areaGrad(ctx, isPos, h = 260) {
   }
   return g;
 }
+/** @type {Record<string, string>} */
 const _chartSigs = {};
+/**
+ * 销毁并清理指定图表实例。
+ * @param {string} id
+ * @returns {void}
+ */
 function destroyChart(id) {
   if (chartInstances[id]) { chartInstances[id].destroy(); delete chartInstances[id]; }
   delete _chartSigs[id];
@@ -40,6 +52,10 @@ function resolveCssColor(name, fb) {
   } catch {}
   return fb;
 }
+/**
+ * 解析当前主题色板。
+ * @returns {ChartTheme}
+ */
 function getChartTheme() {
   const isDark = _darkSchemeQuery ? _darkSchemeQuery.matches : true;
   const v = resolveCssColor;
@@ -104,6 +120,12 @@ if (_darkSchemeQuery?.addEventListener) {
 }
 
 //  Render: KPIs
+/**
+ * 渲染首页 KPI 卡片。
+ * @param {AstrolabeSummary | null} s
+ * @param {TradeRecord[] | undefined} liveOpen
+ * @returns {void}
+ */
 function renderKPIs(s, liveOpen) {
   const sSafe = s || { total_pnl: 0, wins: 0, total: 0, profit_factor: null, expectancy: null, max_drawdown: 0, open: 0 };
   const pnl = sSafe.total_pnl ?? 0;
@@ -148,9 +170,9 @@ function renderKPIs(s, liveOpen) {
     wrEl.className = 'kpi-num ' + (parseFloat(wr) >= 50 ? 'pos' : wr === '--' ? 'zero' : 'neg');
     wrEl.textContent = wr === '--' ? '--' : wr + '%';
   }
-  const wEl = document.getElementById('kpi-wins'); if (wEl) wEl.textContent = wins;
-  const lEl = document.getElementById('kpi-losses'); if (lEl) lEl.textContent = losses;
-  const tEl = document.getElementById('kpi-total'); if (tEl) tEl.textContent = total;
+  const wEl = document.getElementById('kpi-wins'); if (wEl) wEl.textContent = String(wins);
+  const lEl = document.getElementById('kpi-losses'); if (lEl) lEl.textContent = String(losses);
+  const tEl = document.getElementById('kpi-total'); if (tEl) tEl.textContent = String(total);
 
   // Profit Factor & Expectancy
   const pfEl = document.getElementById('kpi-pf');
@@ -165,7 +187,7 @@ function renderKPIs(s, liveOpen) {
   }
 
   const mddEl = document.getElementById('kpi-mdd');
-  if (mddEl) mddEl.textContent = gPrivacyMode ? '•••• U' : (parseFloat(mdd).toFixed(4) + ' U');
+  if (mddEl) mddEl.textContent = gPrivacyMode ? '•••• U' : (parseFloat(String(mdd)).toFixed(4) + ' U');
   const startingBal = (gStatus?.balance?.starting_balance || gStatus?.balance?.total || 100.0);
   const mddPct = (Math.abs(mdd) / startingBal * 100).toFixed(2);
   const mddPctEl = document.getElementById('kpi-mdd-pct');
@@ -176,7 +198,7 @@ function renderKPIs(s, liveOpen) {
   const badge = document.getElementById('open-count-badge');
   if (badge) {
     if (openCount > 0) {
-      badge.textContent = openCount;
+      badge.textContent = String(openCount);
       badge.style.display = 'inline-flex';
     } else {
       badge.style.display = 'none';
@@ -196,6 +218,11 @@ function renderKPIs(s, liveOpen) {
 }
 
 //  Render: Balance & Risk Watermark
+/**
+ * 渲染余额与资金使用率卡片。
+ * @param {AstrolabeStatus | null} status
+ * @returns {void}
+ */
 function renderBalance(status) {
   const bal = status?.balance;
   const eng = status?.engine;
@@ -212,12 +239,12 @@ function renderBalance(status) {
     const pnl = bal.profit_all_coin ?? bal.profit_closed_coin ?? 0;
     const pEl = document.getElementById('bal-pnl');
     pEl.className = 'stat-val ' + cls(pnl);
-    pEl.textContent = gPrivacyMode ? '•••• USDT' : (pnl >= 0 ? '+' : '') + parseFloat(pnl).toFixed(4) + ' USDT';
+    pEl.textContent = gPrivacyMode ? '•••• USDT' : (pnl >= 0 ? '+' : '') + parseFloat(String(pnl)).toFixed(4) + ' USDT';
 
     const used = balUsed || 0;
-    const singleStake = parseFloat(status?.risk?.single_stake_limit) || parseFloat(status?.freeze?.stake_amount) || 4.0;
-    const maxOpen = parseInt(status?.risk?.max_open_trades || status?.freeze?.max_open_trades, 10) || 4;
-    const limit = parseFloat(status?.risk?.total_exposure_limit) || (singleStake * maxOpen) || 16.0;
+    const singleStake = parseFloat(String(status?.risk?.single_stake_limit ?? '')) || parseFloat(String(status?.freeze?.stake_amount ?? '')) || 4.0;
+    const maxOpen = parseInt(String(status?.risk?.max_open_trades || status?.freeze?.max_open_trades || ''), 10) || 4;
+    const limit = parseFloat(String(status?.risk?.total_exposure_limit ?? '')) || (singleStake * maxOpen) || 16.0;
     const fmtLimit = limit >= 100 ? limit.toFixed(0) : limit.toFixed(1).replace(/\.0$/, '');
     const fmtStake = singleStake >= 10 ? singleStake.toFixed(0) : singleStake.toFixed(1);
     const limitLabelEl = document.getElementById('used-limit-label');
@@ -259,6 +286,11 @@ function renderBalance(status) {
 }
 
 //  Render: Charts & Day of Week
+/**
+ * 渲染概览页迷你资金曲线。
+ * @param {EquityPoint[]} eq
+ * @returns {void}
+ */
 function renderMiniEquity(eq) {
   const th = getChartTheme();
   const baseOpts = getChartDefaults(th);
@@ -266,7 +298,8 @@ function renderMiniEquity(eq) {
   if (chartInstances['mini-equity'] && _chartSigs['mini-equity'] === sig) return;
   destroyChart('mini-equity');
   _chartSigs['mini-equity'] = sig;
-  const ctx = document.getElementById('chart-mini-equity')?.getContext('2d');
+  const cvs = /** @type {HTMLCanvasElement | null} */ (document.getElementById('chart-mini-equity'));
+  const ctx = cvs?.getContext('2d');
   if (!ctx) return;
   if (!eq || !eq.length) {
     chartInstances['mini-equity'] = new Chart(ctx, {
@@ -313,7 +346,8 @@ function renderEquityChart() {
   if (chartInstances['equity'] && _chartSigs['equity'] === sig) return;
   destroyChart('equity');
   _chartSigs['equity'] = sig;
-  const ctx = document.getElementById('chart-equity')?.getContext('2d');
+  const cvs = /** @type {HTMLCanvasElement | null} */ (document.getElementById('chart-equity'));
+  const ctx = cvs?.getContext('2d');
   if (!ctx) return;
   if (!eq || !eq.length) {
     chartInstances['equity'] = new Chart(ctx, {
@@ -411,7 +445,7 @@ function renderDailyChart() {
   _chartSigs['daily'] = sig;
   if (!daily || !daily.length) {
     ['chart-daily', 'chart-volume', 'chart-winrate', 'chart-dow'].forEach(id => {
-      const cvs = document.getElementById(id);
+      const cvs = /** @type {HTMLCanvasElement | null} */ (document.getElementById(id));
       if (cvs) {
         const ctx = cvs.getContext('2d');
         if (ctx) ctx.clearRect(0, 0, cvs.width, cvs.height);
@@ -428,7 +462,8 @@ function renderDailyChart() {
   const wrs = daily.map(d => d.trades > 0 ? (d.wins / d.trades * 100) : null);
   const bgColors = pnls.map(v => v >= 0 ? th.barPos : th.barNeg);
 
-  const ctx1 = document.getElementById('chart-daily').getContext('2d');
+  const ctx1 = /** @type {HTMLCanvasElement | null} */ (document.getElementById('chart-daily'))?.getContext('2d');
+  if (!ctx1) return;
   chartInstances['daily'] = new Chart(ctx1, {
     type: 'bar',
     data: { labels, datasets: [{ data: pnls, backgroundColor: bgColors, borderRadius: 5, barPercentage: 0.68 }] },
@@ -444,7 +479,8 @@ function renderDailyChart() {
     }
   });
 
-  const ctx2 = document.getElementById('chart-volume').getContext('2d');
+  const ctx2 = /** @type {HTMLCanvasElement | null} */ (document.getElementById('chart-volume'))?.getContext('2d');
+  if (!ctx2) return;
   chartInstances['volume'] = new Chart(ctx2, {
     type: 'bar',
     data: { labels, datasets: [{ data: vols, backgroundColor: th.barBlue, borderRadius: 6 }] },
@@ -456,7 +492,8 @@ function renderDailyChart() {
     }
   });
 
-  const ctx3 = document.getElementById('chart-winrate').getContext('2d');
+  const ctx3 = /** @type {HTMLCanvasElement | null} */ (document.getElementById('chart-winrate'))?.getContext('2d');
+  if (!ctx3) return;
   chartInstances['winrate'] = new Chart(ctx3, {
     type: 'line',
     data: { labels, datasets: [{
@@ -495,7 +532,8 @@ function renderDailyChart() {
   const dowData = dowOrder.map(i => dowPnl[i]);
   const dowBgColors = dowData.map(v => v >= 0 ? th.barPos : th.barNeg);
 
-  const ctx4 = document.getElementById('chart-dow').getContext('2d');
+  const ctx4 = /** @type {HTMLCanvasElement | null} */ (document.getElementById('chart-dow'))?.getContext('2d');
+  if (!ctx4) return;
   chartInstances['dow'] = new Chart(ctx4, {
     type: 'bar',
     data: { labels: dowLabels, datasets: [{ data: dowData, backgroundColor: dowBgColors, borderRadius: 5, barPercentage: 0.68 }] },

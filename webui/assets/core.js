@@ -1,39 +1,71 @@
+// @ts-check
+/** @type {number} */
 let gDays = 30;
+/** @type {boolean} */
 let gIsMock = (window.__ASTROLABE_DEFAULT_MODE__ === 'live') ? false : true;
 try {
   const savedMode = localStorage.getItem('astrolabe_mode');
   if (savedMode !== null) gIsMock = (savedMode === 'mock');
 } catch(e){}
+/** @type {boolean} */
 let gPrivacyMode = false;
 try {
   gPrivacyMode = localStorage.getItem('astrolabe_privacy') === '1';
 } catch(e){}
+/** @type {'cum' | 'daily'} */
 let equityMode = 'cum';
+/** @type {AstrolabeStatus | null} */
 let gStatus = null;
+/** @type {DailyStat[]} */
 let gDaily = [];
+/** @type {EquityPoint[]} */
 let gEquity = [];
+/** @type {PairStat[]} */
 let gPairs = [];
+/** @type {TradeRecord[]} */
 let gHistory = [];
+/** @type {AlertItem[]} */
 let gAlertsRaw = [];
+/** @type {OpenTradesPayload | null} */
 let gOpenData = null;
+/** @type {AstrolabeSummary | null} */
 let gSummary = null;
+/** @type {AgentSnapshot | null} */
 let gAgentData = null;
+/** @type {IntelItem[] | null} */
 let gIntelData = null;
+/** @type {DecisionItem[] | null} */
 let gDecisionsData = null;
+/** @type {SignalSnapshot | null} */
 let gSignalData = null;
+/** @type {SignalHistory | null} */
 let gSignalHistory = null;
+/** @type {string | null} */
 let currentDrilldownDay = null;
+/** @type {string | number | null} */
 let currentDetailTradeId = null;
 
+/** @type {Record<string, ChartInstance>} */
 let chartInstances = {};
+/** @type {number} */
 let countdownSec = 30;
+/** @type {boolean} */
 let isAutoRefreshActive = true;
+/** @type {Date} */
 let calSelectedDate = new Date();
+/** @type {number} */
 let histPage = 1;
 const HIST_PAGE_SIZE = 25;
 
 //  Snackbar (Toast) Notification
+/** @type {ReturnType<typeof setTimeout> | null} */
 let snackbarTimeout = null;
+/**
+ * 弹出底部瞬态通知条。
+ * @param {string} msg
+ * @param {string} [icon]
+ * @returns {void}
+ */
 function showSnackbar(msg, icon='info') {
   // 有模态 <dialog> 打开时，背景页面处于 inert 状态，不在背后弹出瞬态提示
   if (document.querySelector('dialog.m3-dialog[open]:not([data-closing])')) return;
@@ -114,6 +146,12 @@ function renderCurrentView() {
 
 const PAGE_IDS = ['overview', 'charts', 'open', 'signal', 'daily-cal', 'history', 'pairs', 'risk', 'decisions', 'intel', 'agent', 'alerts'];
 
+/**
+ * 切换主标签页并同步 ARIA / 图表重绘。
+ * @param {string} id
+ * @param {HTMLElement | null} [el]
+ * @returns {void}
+ */
 function showPage(id, el) {
   const applyPageUpdate = () => {
     document.querySelectorAll('.page').forEach(p => {
@@ -133,9 +171,9 @@ function showPage(id, el) {
       el.classList.add('active');
       el.setAttribute('aria-current', 'page');
       try {
-        el.scrollIntoView({ block: 'nearest', inline: 'nearest', container: 'nearest' });
-      } catch {
         el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      } catch {
+        el.scrollIntoView();
       }
     }
     return target;
@@ -168,6 +206,12 @@ function showPage(id, el) {
   vt.finished.finally(() => finalizePageFocusAndCharts(targetEl));
 }
 
+/**
+ * 切换查询时间跨度并触发刷新。
+ * @param {number} d
+ * @param {HTMLElement | null} [el]
+ * @returns {void}
+ */
 function setDays(d, el) {
   gDays = d;
   if (el) {
@@ -205,6 +249,11 @@ function triggerPagePulse() {
   }
 }
 
+/**
+ * 渲染实盘诊断横幅。
+ * @param {AstrolabeStatus | null} status
+ * @returns {void}
+ */
 function renderLiveDiagBanner(status) {
   const banner = document.getElementById('live-diag-banner');
   if (!banner) return;
@@ -261,6 +310,12 @@ function toggleMode() {
   refresh();
 }
 
+/**
+ * 切换累计/单日资金曲线视图。
+ * @param {'cum' | 'daily'} m
+ * @param {HTMLElement | null} [el]
+ * @returns {void}
+ */
 function setEquityMode(m, el) {
   equityMode = m;
   if (el) {

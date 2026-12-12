@@ -9,7 +9,9 @@
 反馈改变排序等于用元数据操纵议程；等积累几十条、能看出结构性规律时，
 改的应该是 TYPES/TYPE_W 规则本身（走人工审阅），而不是自动调权。
 """
-import json, os, sys
+import json
+import os
+import sys
 from datetime import datetime, timezone
 
 PATH = "/data/intel/state/feedback.jsonl"

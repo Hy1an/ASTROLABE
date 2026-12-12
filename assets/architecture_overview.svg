@@ -1,0 +1,127 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 640" fill="none">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748B" />
+    </marker>
+    <marker id="arr-sky" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#38BDF8" />
+    </marker>
+    <marker id="arr-emerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#34D399" />
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#FBBF24" />
+    </marker>
+  </defs>
+
+  <!-- Canvas -->
+  <rect width="1120" height="640" rx="18" fill="#0B1220" />
+  <rect x="1" y="1" width="1118" height="638" rx="17" stroke="#1E293B" stroke-width="2" />
+
+  <!-- Title -->
+  <text x="560" y="38" text-anchor="middle" fill="#F8FAFC" font-family="system-ui,-apple-system,Segoe UI,sans-serif" font-size="20" font-weight="700">ASTROLABE（星盘）三层纵深隔离与运维闭环架构</text>
+  <text x="560" y="60" text-anchor="middle" fill="#94A3B8" font-family="system-ui,-apple-system,Segoe UI,sans-serif" font-size="12.5">Single-Node First · Dry-Run 锁定 · 交易内核与 AI 沙箱物理隔离 · 声明式防漂移部署</text>
+
+  <!-- Primary Zone -->
+  <rect x="28" y="84" width="710" height="420" rx="14" fill="#0F172A" stroke="#1E3A5F" stroke-width="1.8" />
+  <text x="48" y="110" fill="#38BDF8" font-family="system-ui,-apple-system,Segoe UI,sans-serif" font-size="13.5" font-weight="700">PRIMARY 主力节点（--node primary · 单机即可闭环）</text>
+
+  <!-- OKX Market -->
+  <rect x="52" y="132" width="190" height="82" rx="10" fill="#111C31" stroke="#334155" stroke-width="1.4" />
+  <text x="147" y="160" text-anchor="middle" fill="#F8FAFC" font-family="system-ui,sans-serif" font-size="14" font-weight="600">OKX 公开行情</text>
+  <text x="147" y="181" text-anchor="middle" fill="#94A3B8" font-family="system-ui,sans-serif" font-size="11.5">collector.py 增量 4H K 线</text>
+  <text x="147" y="198" text-anchor="middle" fill="#64748B" font-family="system-ui,sans-serif" font-size="11">CSV → Feather 同步</text>
+
+  <!-- Freqtrade Engine -->
+  <rect x="292" y="132" width="220" height="82" rx="10" fill="#0D2238" stroke="#38BDF8" stroke-width="1.6" />
+  <text x="402" y="158" text-anchor="middle" fill="#F8FAFC" font-family="system-ui,sans-serif" font-size="14" font-weight="700">Freqtrade 引擎 (Dry-Run)</text>
+  <text x="402" y="179" text-anchor="middle" fill="#7DD3FC" font-family="system-ui,sans-serif" font-size="11.5">EmaBreakout + Risk/Breadth Mixin</text>
+  <text x="402" y="197" text-anchor="middle" fill="#94A3B8" font-family="system-ui,sans-serif" font-size="11">25 对现货 · 4 槽 · 100U · 3% 硬止损</text>
+
+  <!-- WebUI + Auth Gate -->
+  <rect x="546" y="132" width="172" height="82" rx="10" fill="#0F2624" stroke="#34D399" stroke-width="1.5" />
+  <text x="632" y="158" text-anchor="middle" fill="#F8FAFC" font-family="system-ui,sans-serif" font-size="14" font-weight="600">WebUI 只读看板</text>
+  <text x="632" y="179" text-anchor="middle" fill="#6EE7B7" font-family="system-ui,sans-serif" font-size="11.5">server (:8765) + auth_gate (:8766)</text>
+  <text x="632" y="197" text-anchor="middle" fill="#94A3B8" font-family="system-ui,sans-serif" font-size="11">Mock / Live · Zero-CDN</text>
+
+  <!-- Ops Domain Package -->
+  <rect x="52" y="254" width="460" height="114" rx="10" fill="#131F35" stroke="#475569" stroke-width="1.5" />
+  <text x="282" y="280" text-anchor="middle" fill="#F8FAFC" font-family="system-ui,sans-serif" font-size="14" font-weight="700">确定性运维域 python -m ops（systemd 28 单元 + flock 防重）</text>
+  <rect x="68" y="294" width="80" height="56" rx="7" fill="#1E293B" stroke="#38BDF8" stroke-opacity="0.5" />
+  <text x="108" y="317" text-anchor="middle" fill="#7DD3FC" font-family="monospace" font-size="12" font-weight="700">ops.risk</text>
+  <text x="108" y="336" text-anchor="middle" fill="#94A3B8" font-family="system-ui,sans-serif" font-size="10.5">规则/台账/熔断</text>
+
+  <rect x="155" y="294" width="80" height="56" rx="7" fill="#1E293B" stroke="#818CF8" stroke-opacity="0.5" />
+  <text x="195" y="317" text-anchor="middle" fill="#A5B4FC" font-family="monospace" font-size="12" font-weight="700">ops.farm</text>
+  <text x="195" y="336" text-anchor="middle" fill="#94A3B8" font-family="system-ui,sans-serif" font-size="10.5">提案/DSR/评分</text>
+
+  <rect x="242" y="294" width="80" height="56" rx="7" fill="#1E293B" stroke="#FBBF24" stroke-opacity="0.5" />
+  <text x="282" y="317" text-anchor="middle" fill="#FCD34D" font-family="monospace" font-size="12" font-weight="700">ops.bus</text>
+  <text x="282" y="336" text-anchor="middle" fill="#94A3B8" font-family="system-ui,sans-serif" font-size="10.5">opverbs/留痕</text>
+
+  <rect x="329" y="294" width="88" height="56" rx="7" fill="#1E293B" stroke="#34D399" stroke-opacity="0.5" />
+  <text x="373" y="317" text-anchor="middle" fill="#6EE7B7" font-family="monospace" font-size="11.5" font-weight="700">reporting</text>
+  <text x="373" y="336" text-anchor="middle" fill="#94A3B8" font-family="system-ui,sans-serif" font-size="10.5">晨报/契约/自检</text>
+
+  <rect x="424" y="294" width="74" height="56" rx="7" fill="#1E293B" stroke="#94A3B8" stroke-opacity="0.5" />
+  <text x="461" y="317" text-anchor="middle" fill="#CBD5E1" font-family="monospace" font-size="12" font-weight="700">ops.sync</text>
+  <text x="461" y="336" text-anchor="middle" fill="#94A3B8" font-family="system-ui,sans-serif" font-size="10.5">同步/对账</text>
+
+  <!-- Timers Strip -->
+  <rect x="52" y="394" width="460" height="86" rx="10" fill="#11192C" stroke="#334155" stroke-width="1.3" />
+  <text x="282" y="418" text-anchor="middle" fill="#E2E8F0" font-family="system-ui,sans-serif" font-size="13" font-weight="600">收敛调度链（SCHEDULING.md 单一清单）</text>
+  <text x="282" y="440" text-anchor="middle" fill="#94A3B8" font-family="system-ui,sans-serif" font-size="11.5">ft-pulse (5m: live_status / 15m budget / wake) · ft-cycle (:07 13 步) · ft-daily (00:50 UTC 15 步)</text>
+  <text x="282" y="460" text-anchor="middle" fill="#64748B" font-family="system-ui,sans-serif" font-size="11">ft-backup (6h 加密打包) · ft-kill.path (秒级刹车) · ft-opbus.path (请求单总线)</text>
+
+  <!-- Telegram -->
+  <rect x="546" y="264" width="172" height="94" rx="10" fill="#1B1F38" stroke="#818CF8" stroke-width="1.5" />
+  <text x="632" y="293" text-anchor="middle" fill="#F8FAFC" font-family="system-ui,sans-serif" font-size="14" font-weight="600">Telegram 通知面</text>
+  <text x="632" y="315" text-anchor="middle" fill="#C7D2FE" font-family="system-ui,sans-serif" font-size="11.5">每日 09:05 CST 唯一晨报</text>
+  <text x="632" y="334" text-anchor="middle" fill="#94A3B8" font-family="system-ui,sans-serif" font-size="11">告警分级去重 + 7 类升级</text>
+
+  <!-- Manifest & CI -->
+  <rect x="546" y="394" width="172" height="86" rx="10" fill="#111C31" stroke="#475569" stroke-width="1.3" />
+  <text x="632" y="420" text-anchor="middle" fill="#F8FAFC" font-family="system-ui,sans-serif" font-size="13" font-weight="600">防漂移与 CI 门禁</text>
+  <text x="632" y="441" text-anchor="middle" fill="#94A3B8" font-family="system-ui,sans-serif" font-size="11">manifest.json · arch_audit</text>
+  <text x="632" y="459" text-anchor="middle" fill="#64748B" font-family="system-ui,sans-serif" font-size="11">ruff · pytest · tsc --noEmit</text>
+
+  <!-- AI Sandbox Zone -->
+  <rect x="768" y="84" width="324" height="236" rx="14" fill="#161426" stroke="#FBBF24" stroke-width="1.6" stroke-dasharray="6 4" />
+  <text x="930" y="112" text-anchor="middle" fill="#FCD34D" font-family="system-ui,sans-serif" font-size="14" font-weight="700">AI Agent 隔离沙箱（无密钥 / 无宿主机 Shell）</text>
+  <rect x="788" y="132" width="284" height="74" rx="9" fill="#1E1B33" stroke="#475569" />
+  <text x="930" y="156" text-anchor="middle" fill="#F8FAFC" font-family="system-ui,sans-serif" font-size="13" font-weight="600">SOUL (3.6 KB) + 按需 references/</text>
+  <text x="930" y="176" text-anchor="middle" fill="#CBD5E1" font-family="system-ui,sans-serif" font-size="11">只读挂载 reports / freeze / strategies</text>
+  <text x="930" y="194" text-anchor="middle" fill="#94A3B8" font-family="system-ui,sans-serif" font-size="10.5">晨报只读 brief_pack.json · query.py 聚合问答</text>
+
+  <rect x="788" y="220" width="284" height="80" rx="9" fill="#1E1B33" stroke="#FBBF24" stroke-opacity="0.6" />
+  <text x="930" y="245" text-anchor="middle" fill="#FDE68A" font-family="system-ui,sans-serif" font-size="13" font-weight="600">opbus 37 动词 + strategy_gate AST</text>
+  <text x="930" y="265" text-anchor="middle" fill="#CBD5E1" font-family="system-ui,sans-serif" font-size="11">READ 15 / WRITE 18 (TTL+限流) / L1 4 项永拒</text>
+  <text x="930" y="283" text-anchor="middle" fill="#94A3B8" font-family="system-ui,sans-serif" font-size="10.5">提案仅写 farm/staging/，禁止下单与改冻结</text>
+
+  <!-- Optional Multi-Node Zone -->
+  <rect x="768" y="344" width="324" height="160" rx="14" fill="#0F172A" stroke="#475569" stroke-width="1.5" stroke-dasharray="5 4" />
+  <text x="930" y="370" text-anchor="middle" fill="#CBD5E1" font-family="system-ui,sans-serif" font-size="13.5" font-weight="700">可选多机扩展（Backup + Worker）</text>
+  <rect x="788" y="388" width="284" height="44" rx="8" fill="#162238" stroke="#334155" />
+  <text x="930" y="408" text-anchor="middle" fill="#E2E8F0" font-family="system-ui,sans-serif" font-size="12" font-weight="600">BACKUP 备机（--node backup）</text>
+  <text x="930" y="424" text-anchor="middle" fill="#94A3B8" font-family="system-ui,sans-serif" font-size="10.5">age 加密异地备份 · 10m 双向对称看门狗</text>
+
+  <rect x="788" y="444" width="284" height="44" rx="8" fill="#162238" stroke="#334155" />
+  <text x="930" y="464" text-anchor="middle" fill="#E2E8F0" font-family="system-ui,sans-serif" font-size="12" font-weight="600">Worker 算力机（--node worker）</text>
+  <text x="930" y="480" text-anchor="middle" fill="#94A3B8" font-family="system-ui,sans-serif" font-size="10.5">独立 SQLite 复算对账 · 异步回测农场 · 情报流水线</text>
+
+  <!-- Bottom Alpha Focus Banner -->
+  <rect x="28" y="524" width="1064" height="90" rx="12" fill="#0D1F2D" stroke="#34D399" stroke-opacity="0.55" stroke-width="1.4" />
+  <text x="560" y="552" text-anchor="middle" fill="#34D399" font-family="system-ui,sans-serif" font-size="14" font-weight="700">P2 战略重心：冻结底座设施，把算力与精力还给 Alpha 验证（research/ALPHA_FOCUS.md）</text>
+  <text x="560" y="576" text-anchor="middle" fill="#CBD5E1" font-family="system-ui,sans-serif" font-size="12">① 低相关性多策略组合（farm + dsr.py + slot_permutation.py） · ② 实盘滑点/手续费与 40–42 bps 盈亏平衡校准 · ③ 信号衰减与广度验证</text>
+  <text x="560" y="597" text-anchor="middle" fill="#64748B" font-family="system-ui,sans-serif" font-size="11">已证否方向不再重复挖掘：高波动过滤 / ATR 上限 / 移动止盈 / 放宽广度 / 1H 高频 / 历史利润选币</text>
+
+  <!-- Connections -->
+  <line x1="242" y1="173" x2="286" y2="173" stroke="#38BDF8" stroke-width="2" marker-end="url(#arr-sky)" />
+  <line x1="512" y1="173" x2="540" y2="173" stroke="#34D399" stroke-width="2" marker-end="url(#arr-emerald)" />
+  <line x1="402" y1="214" x2="402" y2="248" stroke="#38BDF8" stroke-width="2" marker-end="url(#arr-sky)" />
+  <line x1="512" y1="311" x2="540" y2="311" stroke="#64748B" stroke-width="2" marker-end="url(#arr)" />
+  <line x1="282" y1="368" x2="282" y2="388" stroke="#64748B" stroke-width="1.8" marker-end="url(#arr)" />
+  <path d="M 788 260 L 518 286" stroke="#FBBF24" stroke-width="2" marker-end="url(#arr-amber)" />
+  <path d="M 788 410 L 518 338" stroke="#64748B" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#arr)" />
+  <path d="M 788 466 L 518 352" stroke="#64748B" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#arr)" />
+</svg>

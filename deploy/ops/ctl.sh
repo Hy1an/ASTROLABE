@@ -22,19 +22,76 @@ audit() {
     "$TS" "$1" "${2:-}" >> "$AUDIT"
 }
 
+LOCK="$APP/user_data/.ctl.lock"
+
+with_lock() {
+  if command -v flock >/dev/null 2>&1; then
+    exec 9>"$LOCK"
+    flock -x 9
+  fi
+}
+
+flag_actor() {
+  grep '^actor=' "$FLAG" 2>/dev/null | head -1 | cut -d= -f2- || echo ""
+}
+
 case "${1:-}" in
   pause)
-    : > "$FLAG"; chown 1000:1000 "$FLAG" 2>/dev/null || true
+    with_lock
+    ACTOR="${2:-manual}"
+    if [ "$ACTOR" = "hermes-opbus" ] && [ -f "$FLAG" ]; then
+      CUR_BY=$(flag_actor)
+      if [ "$CUR_BY" != "hermes-opbus" ]; then
+        audit pause_rejected "hermes-opbus refused: already paused by ${CUR_BY:-manual}"
+        echo "拒绝：当前 PAUSED 归属 ${CUR_BY:-manual}，Hermes 不得覆盖人工或刹车所有权" >&2
+        exit 2
+      fi
+    fi
+    TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    TOK=$(/usr/bin/python3 -c "import secrets; print(secrets.token_hex(8))" 2>/dev/null || echo "$TS")
+    printf 'actor=%s\ntoken=%s\nts=%s\n' "$ACTOR" "$TOK" "$TS" > "$FLAG"
+    chown 1000:1000 "$FLAG" 2>/dev/null || true
     chmod 644 "$FLAG" 2>/dev/null || true
     R=$(api -X POST "$API/pause" || true)
-    audit pause "${2:-manual pause}"
-    echo "PAUSED  (flag=$FLAG, api=$(echo "$R" | head -c 60))";;
+    audit pause "$ACTOR pause"
+    if [ "$ACTOR" = "hermes-opbus" ] && [ -f "$APP/ops/action_ttl.py" ]; then
+      /usr/bin/python3 -c "import sys; sys.path.insert(0, '$APP/ops'); import action_ttl; action_ttl.arm('pause', ['sh', '$APP/ops/ctl.sh', 'resume', 'hermes-opbus'], why='ctl.pause auto 2h TTL')" 2>/dev/null || true
+    fi
+    echo "PAUSED  (actor=$ACTOR, flag=$FLAG, api=$(echo "$R" | head -c 60))";;
   resume)
-    R=$(api -X POST "$API/start" || true)
+    with_lock
+    ACTOR="${2:-manual}"
+    if [ "$ACTOR" = "hermes-opbus" ]; then
+      if [ ! -f "$FLAG" ]; then
+        audit resume_rejected "hermes-opbus refused: PAUSED missing"
+        echo "拒绝：PAUSED 标记不存在（无法核验 Hermes 暂停所有权）" >&2
+        exit 2
+      fi
+      PAUSE_BY=$(flag_actor)
+      if [ "$PAUSE_BY" != "hermes-opbus" ]; then
+        audit resume_rejected "hermes-opbus refused: paused by ${PAUSE_BY:-manual}"
+        echo "拒绝：当前暂停由 ${PAUSE_BY:-manual} 触发，Hermes 不得解除人工或刹车暂停" >&2
+        exit 2
+      fi
+    fi
+    RESP=$(api -sS -w '\n%{http_code}' -X POST "$API/start" 2>&1 || true)
+    HTTP_CODE=$(printf '%s\n' "$RESP" | tail -n 1)
+    BODY=$(printf '%s\n' "$RESP" | sed '$d')
+    case "$HTTP_CODE" in
+      2[0-9][0-9]) ;;
+      *)
+        audit resume_failed "$ACTOR resume failed http=$HTTP_CODE"
+        echo "失败：引擎 /api/v1/start 返回 HTTP=$HTTP_CODE（$BODY），保留 PAUSED 标记" >&2
+        exit 1;;
+    esac
     rm -f "$FLAG"
-    audit resume "${2:-manual resume}"
-    echo "RUNNING (flag 已移除, api=$(echo "$R" | head -c 60))";;
+    if [ -f "$APP/ops/action_ttl.py" ]; then
+      /usr/bin/python3 -c "import sys; sys.path.insert(0, '$APP/ops'); import action_ttl; action_ttl.disarm('pause', reason='resumed')" 2>/dev/null || true
+    fi
+    audit resume "$ACTOR resume"
+    echo "RUNNING (actor=$ACTOR, flag 已移除, api=$(echo "$BODY" | head -c 60))";;
   kill)
+    with_lock
     # KILL 哨兵执行体（ft-kill.path 触发，也可手动 ctl.sh kill）：紧急刹车。
     # 动作：REST /forcesell(all) 强制平仓 → /stop 停机 → PAUSED 持久标记
     #       （引擎重启不复活）→ TG 告警（如实报告两步结果）→ 哨兵改名留痕。
@@ -42,7 +99,9 @@ case "${1:-}" in
     R1=$(api -X POST -H 'Content-Type: application/json' \
       -d '{"tradeid":"all","ordertype":"market"}' "$API/forcesell" || true)
     R=$(api -X POST "$API/stop" || true)
-    : > "$FLAG"; chown 1000:1000 "$FLAG" 2>/dev/null || true
+    TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    printf 'actor=kill\nnote=%s\nts=%s\n' "${2:-KILL sentinel}" "$TS" > "$FLAG"
+    chown 1000:1000 "$FLAG" 2>/dev/null || true
     chmod 644 "$FLAG" 2>/dev/null || true
     audit kill "${2:-KILL sentinel}"
     if [ -f "$APP/KILL" ]; then

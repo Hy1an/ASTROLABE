@@ -1,8 +1,0 @@
-[Unit]
-Description=ASTROLABE LLM 预算闸门（每 15 分钟刷新用量并按阈值告警）
-After=network-online.target
-
-[Service]
-Type=oneshot
-ExecStart=/usr/bin/python3 /srv/ft-dryrun/ops/budget_guard.py --alert
-TimeoutStartSec=120
