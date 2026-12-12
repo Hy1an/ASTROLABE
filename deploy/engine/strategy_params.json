@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "params": {
+    "MAX_STAKE_USDT": 4.0,
+    "MAX_RISK_USDT": 0.14,
+    "STOPLOSS_PCT": 0.03,
+    "MIN_SIGNAL_BREADTH": 3,
+    "MAX_DAILY_ENTRIES": 4,
+    "MONTHLY_LOSS_HALT": 3.5,
+    "PEAK_DD_HALT_FLOOR": 6.0,
+    "PEAK_DD_HALT_RATIO": 0.25,
+    "FEE_RT": 0.002,
+    "MAX_ENTRY_DEVIATION": 0.002,
+    "MAX_STALE_HOURS": 12.0,
+    "MAX_CANDLE_MOVE": 0.25,
+    "VOL_TARGET": 0.014686,
+    "VOL_SCALE_MIN": 0.5,
+    "VOL_LOOKBACK": 30,
+    "startup_candle_count": 399
+  }
+}

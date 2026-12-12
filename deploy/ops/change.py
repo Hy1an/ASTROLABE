@@ -13,7 +13,6 @@ import base64
 import contextlib
 import hashlib
 import json
-import math
 import os
 import re
 import shutil
@@ -30,13 +29,15 @@ except ImportError:  # Windows 单测环境降级
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import strategy_gate  # noqa: E402
-from lib import jsonio  # noqa: E402
+from lib import jsonio, schema  # noqa: E402
 from lib.common import APP, CONFIG_PATH, REPORTS, require  # noqa: E402
 
 STRATEGY = os.path.join(APP, "user_data/strategies/EmaBreakout.py")
 _DEFAULT_STRATEGY = STRATEGY
 BREADTH_STRATEGY = os.path.join(APP, "user_data/strategies/EmaBreakoutBreadth.py")
 _DEFAULT_BREADTH_STRATEGY = BREADTH_STRATEGY
+PARAMS_FILE = os.path.join(APP, "user_data/strategies/strategy_params.json")
+_DEFAULT_PARAMS_FILE = PARAMS_FILE
 FREEZE = os.path.join(APP, "freeze.json")
 CONFIG = CONFIG_PATH
 AUDIT = os.path.join(REPORTS, "changes.jsonl")
@@ -44,26 +45,8 @@ ARCHIVE = os.path.join(APP, "user_data/strategies/_archive")
 LOCK_PATH = os.path.join(REPORTS, ".change.lock")
 API = "http://127.0.0.1:8899"
 
-# 参数元信息：bounds（下限, 上限）、type（强类型）、tighter（收紧方向 le/ge/both）、target（base/breadth）。
-PARAM_SPECS = {
-    "MAX_STAKE_USDT":       {"bounds": (1.0, 4.0),    "type": float, "tighter": "le",   "target": "base"},
-    "MAX_RISK_USDT":        {"bounds": (0.05, 0.14),  "type": float, "tighter": "le",   "target": "base"},
-    "STOPLOSS_PCT":         {"bounds": (0.015, 0.05), "type": float, "tighter": "le",   "target": "base"},
-    "MIN_SIGNAL_BREADTH":   {"bounds": (1, 8),        "type": int,   "tighter": "ge",   "target": "breadth"},
-    "MAX_DAILY_ENTRIES":    {"bounds": (1, 4),        "type": int,   "tighter": "le",   "target": "base"},
-    "MONTHLY_LOSS_HALT":    {"bounds": (1.0, 3.5),    "type": float, "tighter": "le",   "target": "base"},
-    "PEAK_DD_HALT_FLOOR":   {"bounds": (2.0, 6.0),    "type": float, "tighter": "le",   "target": "base"},
-    "PEAK_DD_HALT_RATIO":   {"bounds": (0.10, 0.25),  "type": float, "tighter": "le",   "target": "base"},
-    "FEE_RT":               {"bounds": (0.0, 0.01),   "type": float, "tighter": "ge",   "target": "base"},
-    "MAX_ENTRY_DEVIATION":  {"bounds": (0.0, 0.01),   "type": float, "tighter": "le",   "target": "base"},
-    "MAX_STALE_HOURS":      {"bounds": (1.0, 24.0),   "type": float, "tighter": "le",   "target": "base"},
-    "MAX_CANDLE_MOVE":      {"bounds": (0.05, 0.5),   "type": float, "tighter": "le",   "target": "base"},
-    # PREREG-VOL 定仓参数：VOL_SCALE_MAX 固定 1.0，"只缩不放"不进表。
-    "VOL_TARGET":           {"bounds": (0.005, 0.030),"type": float, "tighter": "le",   "target": "base"},
-    "VOL_SCALE_MIN":        {"bounds": (0.3, 0.8),    "type": float, "tighter": "le",   "target": "base"},
-    "VOL_LOOKBACK":         {"bounds": (10, 100),     "type": int,   "tighter": "both", "target": "base"},
-    "startup_candle_count": {"bounds": (199, 1499),   "type": int,   "tighter": "ge",   "target": "base"},
-}
+# 参数元信息：统一复用 lib.schema.PARAM_SPECS 单一真源
+PARAM_SPECS = schema.PARAM_SPECS
 BOUNDS = {name: spec["bounds"] for name, spec in PARAM_SPECS.items()}
 
 # 候选薄子类绝对不许重定义的治理/风控方法（含生命周期与内部风控辅助）
@@ -165,6 +148,16 @@ def _change_lock():
             fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
 
 
+def _params_file():
+    if PARAMS_FILE != _DEFAULT_PARAMS_FILE:
+        return PARAMS_FILE
+    return os.path.join(os.path.dirname(STRATEGY), "strategy_params.json")
+
+
+def _use_params_config():
+    return os.path.isfile(_params_file())
+
+
 def _target_path(target):
     if target == "breadth":
         if BREADTH_STRATEGY != _DEFAULT_BREADTH_STRATEGY:
@@ -179,22 +172,7 @@ def _param_path(name):
 
 
 def _coerce_param(name, value):
-    spec = PARAM_SPECS[name]
-    if isinstance(value, bool):
-        raise ValueError("%s 不接受布尔值 %r" % (name, value))
-    if spec["type"] is int:
-        if isinstance(value, float):
-            raise ValueError("%s 必须是整数（不能传浮点 %r）" % (name, value))
-        if isinstance(value, str):
-            raw = value.strip()
-            if "." in raw or "e" in raw.lower():
-                raise ValueError("%s 必须是整数（不能传浮点字面量 %r）" % (name, value))
-            return int(raw)
-        return int(value)
-    v = float(value)
-    if not math.isfinite(v):
-        raise ValueError("%s 必须是有限浮点数（收到 %r）" % (name, value))
-    return v
+    return schema.coerce_param(name, value)
 
 
 def _values_equal(a, b, typ):
@@ -206,9 +184,15 @@ def _values_equal(a, b, typ):
 
 
 def read_constants(path=None):
-    """从策略文件读顶层/类内常量；path=None 时按 PARAM_SPECS 自动路由主策略与广度子类。"""
-    out = {}
+    """优先从 strategy_params.json 读全量参数；未配置 JSON 或指定 .py 路径时回退源码解析。"""
     if path is not None:
+        if path.endswith(".json"):
+            doc = jsonio.load(path)
+            ok, norm, probs = schema.validate_strategy_params_doc(doc)
+            if not ok:
+                raise RuntimeError("strategy_params.json 校验失败：%s" % "；".join(probs))
+            return norm
+        out = {}
         text = open(path, encoding="utf-8").read()
         for name, spec in PARAM_SPECS.items():
             m = re.search(r"^\s*%s\s*=\s*([0-9.]+)\s*(?:#.*)?$" % re.escape(name), text, re.M)
@@ -217,6 +201,15 @@ def read_constants(path=None):
                 out[name] = float(raw) if spec["type"] is float else int(float(raw))
         return out
 
+    pf = _params_file()
+    if os.path.isfile(pf):
+        doc = jsonio.load(pf)
+        ok, norm, probs = schema.validate_strategy_params_doc(doc)
+        if not ok:
+            raise RuntimeError("strategy_params.json 校验失败：%s" % "；".join(probs))
+        return norm
+
+    out = {}
     file_cache = {}
     for name, spec in PARAM_SPECS.items():
         p = _param_path(name)
@@ -233,38 +226,20 @@ def read_constants(path=None):
 
 def check_bounds(changes, current=None, enforce_no_widen=False):
     """返回 (ok, problems)。逐项校验白名单、强类型、数值区间与可选只收不放方向。"""
-    problems = []
-    for name, value in (changes or {}).items():
-        if name not in PARAM_SPECS:
-            problems.append("%s 不在可改清单里" % name)
-            continue
-        spec = PARAM_SPECS[name]
-        lo, hi = spec["bounds"]
-        try:
-            v = _coerce_param(name, value)
-        except (TypeError, ValueError) as exc:
-            problems.append(str(exc))
-            continue
-        if not (lo <= v <= hi):
-            problems.append("%s=%s 越界，允许区间 [%s, %s]" % (name, value, lo, hi))
-            continue
-        if enforce_no_widen:
-            if not isinstance(current, dict) or current.get(name) is None:
-                problems.append("%s 缺少当前基线，拒绝跳过收紧方向校验" % name)
-                continue
-            cur_v = current[name]
-            mode = spec["tighter"]
-            if mode == "le" and float(v) > float(cur_v) + 1e-12:
-                problems.append("%s=%s 放宽风险（当前 %s，仅允许 <=）" % (name, v, cur_v))
-            elif mode == "ge" and float(v) < float(cur_v) - 1e-12:
-                problems.append("%s=%s 放宽风险（当前 %s，仅允许 >=）" % (name, v, cur_v))
-    return (not problems), problems
+    ok, _norm, problems = schema.validate_param_changes(
+        changes,
+        current=current,
+        enforce_no_widen=enforce_no_widen,
+    )
+    return ok, problems
 
 
 def backup_strategy(tag, path=STRATEGY):
     os.makedirs(ARCHIVE, exist_ok=True)
-    stem = os.path.basename(path)[:-3]
-    dest = os.path.join(ARCHIVE, "%s.%s.%s.py" % (stem, tag, int(time.time())))
+    base = os.path.basename(path)
+    stem, ext = os.path.splitext(base)
+    ext = ext or ".py"
+    dest = os.path.join(ARCHIVE, "%s.%s.%s%s" % (stem, tag, int(time.time()), ext))
     shutil.copy2(path, dest)
     return dest
 
@@ -287,11 +262,28 @@ def _find_unique_const_lineno(tree, name):
 
 
 def write_constants(changes):
-    """按参数所属目标文件写回常量（AST 精确定位唯一赋值行 + 原子写入 + 缺行抛 RuntimeError）。"""
-    by_file = {}
-    for name, value in changes.items():
+    """写回参数：配置驱动模式走 strategy_params.json 原子替换，未迁移模式回退 AST 改写。"""
+    for name in changes:
         if name not in PARAM_SPECS:
             raise RuntimeError("未知常量 %s" % name)
+
+    pf = _params_file()
+    if os.path.isfile(pf):
+        doc = jsonio.load(pf)
+        if not isinstance(doc, dict) or not isinstance(doc.get("params"), dict):
+            raise RuntimeError("strategy_params.json 结构非法：%s" % pf)
+        merged_params = dict(doc["params"])
+        for name, value in changes.items():
+            merged_params[name] = _coerce_param(name, value)
+        new_doc = {"version": 1, "params": merged_params}
+        ok, norm, probs = schema.validate_strategy_params_doc(new_doc)
+        if not ok:
+            raise RuntimeError("strategy_params.json 校验失败：%s" % "；".join(probs))
+        jsonio.write_atomic(pf, {"version": 1, "params": norm}, indent=2)
+        return
+
+    by_file = {}
+    for name, value in changes.items():
         by_file.setdefault(_param_path(name), {})[name] = value
 
     for path, items in by_file.items():
@@ -343,6 +335,12 @@ def update_freeze(note, extra=None):
     mixins_path = os.path.join(os.path.dirname(STRATEGY), "strategy_mixins.py")
     if os.path.isfile(mixins_path):
         d["strategy_mixins_sha256"] = sha(mixins_path)
+    risk_eng_path = os.path.join(os.path.dirname(STRATEGY), "risk_engine.py")
+    if os.path.isfile(risk_eng_path):
+        d["risk_engine_sha256"] = sha(risk_eng_path)
+    pf = _params_file()
+    if os.path.isfile(pf):
+        d["strategy_params_sha256"] = sha(pf)
     d["config_sha256"] = sha(CONFIG)
     try:
         d["pairs"] = jsonio.load(CONFIG).get("exchange", {}).get("pair_whitelist", [])
@@ -431,6 +429,9 @@ def cmd_status(_):
                                "一致" if d.get("strategy_sha256") == sha(STRATEGY) else "漂移!"))
     print("配置哈希 : %s  %s" % (d.get("config_sha256", "")[:16],
                                "一致" if d.get("config_sha256") == sha(CONFIG) else "漂移!"))
+    if _use_params_config() and d.get("strategy_params_sha256"):
+        print("参数配置 : %s  %s" % (d.get("strategy_params_sha256", "")[:16],
+                                   "一致" if d.get("strategy_params_sha256") == sha(_params_file()) else "漂移!"))
     print("常量：")
     for name, spec in PARAM_SPECS.items():
         lo, hi = spec["bounds"]
@@ -487,14 +488,20 @@ def cmd_param(args):
         if not diff:
             print("加锁后确认无实际变化，不重启。")
             return 0
-        target_files = sorted({_param_path(k) for k in diff if os.path.isfile(_param_path(k))})
+        use_cfg = _use_params_config()
+        target_files = [_params_file()] if use_cfg else sorted({_param_path(k) for k in diff if os.path.isfile(_param_path(k))})
         backups = {p: backup_strategy("pre-param", p) for p in target_files}
         try:
             write_constants({k: v for k, (_, v) in diff.items()})
             for p in target_files:
-                good, err = compile_ok(p)
-                if not good:
-                    raise RuntimeError("编译失败(%s)：%s" % (os.path.basename(p), err.splitlines()[-1] if err else ""))
+                if p.endswith(".json"):
+                    ok_doc, _norm, probs_doc = schema.validate_strategy_params_doc(jsonio.load(p))
+                    if not ok_doc:
+                        raise RuntimeError("参数配置 Schema 失败：%s" % "；".join(probs_doc))
+                else:
+                    good, err = compile_ok(p)
+                    if not good:
+                        raise RuntimeError("编译失败(%s)：%s" % (os.path.basename(p), err.splitlines()[-1] if err else ""))
             alive, why = restart_and_wait()
             if not alive:
                 raise RuntimeError(why)

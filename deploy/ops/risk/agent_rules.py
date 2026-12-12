@@ -23,7 +23,6 @@ EXPECTED_TIMERS = [
 EXPECTED_SERVICES = (
     "ft-kill.path",
     "astrolabe-webui.service",
-    "astrolabe-webui-gate.service",
 )
 SEV_ORDER = {"critical": 0, "high": 1, "warn": 2, "info": 3}
 

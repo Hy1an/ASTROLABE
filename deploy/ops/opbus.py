@@ -221,6 +221,89 @@ def rate_check_and_consume(verb):
 
 # 执行
 
+def _execute_validated(rid, d, argv, reason, verb, on_start=None):
+    """已校验动词的受限执行、审计与告警共享通道（文件队列与 MCP 共用）。"""
+    if d["risk"] == opverbs.WRITE and d.get("rate", True):
+        ok, why = rate_check_and_consume(verb)
+        if not ok:
+            audit("ratelimit", id=rid, verb=verb, why=why)
+            notify("opbus-ratelimit", "写入限流拒绝（%s / %s）：%s" % (rid, verb, why))
+            return {"id": rid, "verb": verb, "risk": d["risk"], "ok": False, "ratelimited": True, "why": why}
+
+    started = now_iso()
+    if callable(on_start):
+        on_start(rid, verb, d, reason, started)
+
+    t0 = time.time()
+    rc, out, timed_out = 1, "", False
+    try:
+        rc, raw_out, raw_err = _run_bounded(argv, timeout=d["timeout"])
+        out = raw_out.decode("utf-8", "replace")
+        err = raw_err.decode("utf-8", "replace")
+        if err.strip():
+            out += ("\n--- stderr ---\n" + err)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        out = "超时（>%ss）已终止" % d["timeout"]
+    except Exception as exc:  # noqa: BLE001
+        out = "执行异常：%s" % exc
+
+    dur = int((time.time() - t0) * 1000)
+    truncated = len(out) > MAX_OUTPUT
+    if truncated:
+        out = out[:MAX_OUTPUT] + "\n…（截断，共 %d 字符 / %d 字节）" % (
+            len(out), len(out.encode("utf-8", "replace")))
+
+    res = {
+        "id": rid, "verb": verb, "risk": d["risk"],
+        "ok": rc == 0 and not timed_out,
+        "rc": rc, "timed_out": timed_out, "argv": argv,
+        "reason": reason, "started_at": started, "finished_at": now_iso(),
+        "duration_ms": dur, "output": out, "truncated": truncated,
+    }
+    audit("exec", id=rid, verb=verb, risk=d["risk"], rc=rc, dur_ms=dur, reason=reason)
+
+    if d["risk"] == opverbs.WRITE:
+        if res["ok"]:
+            notify("opbus-ok", "Hermes 写操作 %s（%s）rc=0，耗时 %dms" % (verb, rid, dur))
+        else:
+            notify("opbus-reject", "Hermes 写操作失败 %s（%s）：rc=%s" % (verb, rid, rc))
+    if not res["ok"] and d["risk"] != opverbs.WRITE:
+        audit("exec-failed", id=rid, verb=verb, rc=rc)
+    return res
+
+
+def execute_verb(req, rid=None):
+    """直接校验并在锁内执行单条 opverbs 请求（供本地 MCP Server 直接调用，不经过临时目录）。"""
+    call_id = rid or ("mcp-%d-%d" % (int(time.time() * 1000), os.getpid()))
+    ensure_dirs()
+
+    def _run():
+        try:
+            d, argv, reason, verb = opverbs.validate(req)
+        except opverbs.L1Error as exc:
+            audit("reject", id=call_id, why=str(exc))
+            notify("opbus-l1", "Hermes 试图执行 L1 动作（%s）：%s" % (call_id, exc))
+            return {"id": call_id, "ok": False, "rejected": True, "l1": True, "why": str(exc)}
+        except opverbs.ArgError as exc:
+            audit("reject", id=call_id, why=str(exc))
+            notify("opbus-reject", "Hermes 请求被拒（%s）：%s" % (call_id, exc))
+            return {"id": call_id, "ok": False, "rejected": True, "l1": False, "why": str(exc)}
+        except Exception as exc:  # noqa: BLE001
+            audit("reject", id=call_id, why="parse")
+            return {"id": call_id, "ok": False, "rejected": True, "l1": False, "why": "请求解析失败：%s" % exc}
+        return _execute_validated(call_id, d, argv, reason, verb)
+
+    if fcntl is None:
+        return _run()
+    with open(LOCK, "w", encoding="utf-8") as lk:
+        fcntl.flock(lk, fcntl.LOCK_EX)
+        try:
+            return _run()
+        finally:
+            fcntl.flock(lk, fcntl.LOCK_UN)
+
+
 def run_request(req_path):
     name = os.path.basename(req_path)
     rid = name[:-5] if name.endswith(".json") else name
@@ -278,56 +361,20 @@ def run_request(req_path):
         _archive_done(req_path, name)
         return
 
-    if d["risk"] == opverbs.WRITE and d.get("rate", True):
-        ok, why = rate_check_and_consume(verb)
-        if not ok:
-            write_json(rej_p, {"id": rid, "ok": False, "why": why, "at": now_iso()})
-            audit("ratelimit", id=rid, verb=verb, why=why)
-            notify("opbus-ratelimit", "写入限流拒绝（%s / %s）：%s" % (rid, verb, why))
-            _archive_done(req_path, name)
-            return
+    def _on_start(call_id, vname, vdef, vreason, started_at):
+        # 执行前先持久化占坑记录，防止副作用已发生但写 result 失败导致重放再次执行
+        write_json(res_p, {
+            "id": call_id, "verb": vname, "risk": vdef["risk"], "status": "inflight",
+            "ok": False, "started_at": started_at, "reason": vreason,
+        })
 
-    started = now_iso()
-    t0 = time.time()
-    # 执行前先持久化占坑记录，防止副作用已发生但写 result 失败导致重放再次执行
-    write_json(res_p, {
-        "id": rid, "verb": verb, "risk": d["risk"], "status": "inflight",
-        "ok": False, "started_at": started, "reason": reason,
-    })
-    rc, out, timed_out = 1, "", False
-    try:
-        rc, raw_out, raw_err = _run_bounded(argv, timeout=d["timeout"])
-        out = raw_out.decode("utf-8", "replace")
-        err = raw_err.decode("utf-8", "replace")
-        if err.strip():
-            out += ("\n--- stderr ---\n" + err)
-    except subprocess.TimeoutExpired:
-        timed_out = True
-        out = "超时（>%ss）已终止" % d["timeout"]
-    except Exception as exc:  # noqa: BLE001
-        out = "执行异常：%s" % exc
+    res = _execute_validated(rid, d, argv, reason, verb, on_start=_on_start)
+    if res.get("ratelimited"):
+        write_json(rej_p, {"id": rid, "ok": False, "why": res["why"], "at": now_iso()})
+        _archive_done(req_path, name)
+        return
 
-    dur = int((time.time() - t0) * 1000)
-    truncated = len(out) > MAX_OUTPUT
-    if truncated:
-        out = out[:MAX_OUTPUT] + "\n…（截断，共 %d 字符 / %d 字节）" % (
-            len(out), len(out.encode("utf-8", "replace")))
-
-    res = {"id": rid, "verb": verb, "risk": d["risk"], "ok": rc == 0 and not timed_out,
-           "rc": rc, "timed_out": timed_out, "argv": argv,
-           "reason": reason, "started_at": started, "finished_at": now_iso(),
-           "duration_ms": dur, "output": out, "truncated": truncated}
     write_json(res_p, res)
-    audit("exec", id=rid, verb=verb, risk=d["risk"], rc=rc, dur_ms=dur, reason=reason)
-
-    if d["risk"] == opverbs.WRITE:
-        if res["ok"]:
-            notify("opbus-ok", "Hermes 写操作 %s（%s）rc=0，耗时 %dms" % (verb, rid, dur))
-        else:
-            notify("opbus-reject", "Hermes 写操作失败 %s（%s）：rc=%s" % (verb, rid, rc))
-    if not res["ok"] and d["risk"] != opverbs.WRITE:
-        audit("exec-failed", id=rid, verb=verb, rc=rc)
-
     _archive_done(req_path, name)
 
 

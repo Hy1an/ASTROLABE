@@ -1,7 +1,7 @@
 # opbus —— Hermes 侧唯一合法的主机执行通道
 
-沙箱里碰不到 systemd/docker，所有"问一句主机"的动作都走 `op.sh`。
-路径：`/srv/ft-dryrun/opbus/bin/op.sh`（ro）。协议：请求写 `opbus/request/<id>.json`（rw），结果读 `opbus/result/<id>.json`，拒绝看 `opbus/rejected/<id>.json`。
+沙箱里碰不到 systemd/docker，所有"问一句主机"的动作优先经标准本地 **MCP Server**（`opbus_mcp.py`，工具名为 `opbus_<verb>` 如 `opbus_selfcheck`、`opbus_logs`，带强类型 JSON Schema），过渡兼容通道仍支持 `op.sh`。
+路径：`/srv/ft-dryrun/ops/opbus_mcp.py`（MCP over `stdio` 或 UDS `/srv/ft-dryrun/opbus/mcp.sock`）与 `/srv/ft-dryrun/opbus/bin/op.sh`（ro）。L1 动词不会出现在 MCP `tools/list` 且强制拒绝。
 
 ## 先看清单，再动词
 

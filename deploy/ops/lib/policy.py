@@ -13,6 +13,11 @@ import math
 import os
 import sys
 
+try:
+    from . import schema
+except ImportError:  # 直接作为 __main__ 脚本运行时的兜底
+    import schema  # type: ignore[no-redef]
+
 DEFAULTS = {
     "version": 1,
     "autoapply": {
@@ -153,8 +158,9 @@ def load(path=None):
             try:
                 with open(p, encoding="utf-8") as fh:
                     raw = json.load(fh)
-                if not isinstance(raw, dict):
-                    raise ValueError("policy root must be JSON object")
+                schema_ok, schema_probs = schema.validate_autonomy_policy(raw)
+                if not schema_ok:
+                    raise schema.SchemaError("；".join(schema_probs))
                 merged = _normalize_policy(_merge(DEFAULTS, raw), raw)
             except Exception as exc:  # noqa: BLE001
                 print("policy: 解析失败 %s: %s（Fail-Closed：关闭 autoapply）" % (p, exc), file=sys.stderr)

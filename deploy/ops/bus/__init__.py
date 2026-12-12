@@ -3,6 +3,7 @@ from __future__ import annotations
 
 COMMANDS = {
     "run": ("opbus", "处理 opbus/request/*.json 运维请求"),
+    "mcp": ("opbus_mcp", "以标准本地 MCP Server (stdio/unix/http) 暴露受控动词"),
     "verbs": ("opverbs", "查看或执行 opverbs 白名单动词"),
     "decide": ("decide_log", "读写 AI 自主决策留痕日志"),
     "ttl": ("action_ttl", "查看或收敛有期限写的自动恢复 TTL"),

@@ -27,13 +27,13 @@ if __package__ in (None, ""):
     _HERE = os.path.dirname(os.path.abspath(__file__))
     if _HERE not in sys.path:
         sys.path.insert(0, _HERE)
-    from astrolabe import config, feeds, loaders, metrics, mock, pages, paths, request, signals, static
+    from astrolabe import auth, config, feeds, loaders, metrics, mock, pages, paths, request, signals, static
 else:
-    from .astrolabe import config, feeds, loaders, metrics, mock, pages, paths, request, signals, static
+    from .astrolabe import auth, config, feeds, loaders, metrics, mock, pages, paths, request, signals, static
 
 # 对外仍可用的符号（测试 / 运维脚本按老方式 getattr(server, NAME)）：
 # 路径常量走 paths 的覆盖感知解析，函数直接来自各子模块。
-_EXPORTS = (paths, config, loaders, mock, signals, metrics, feeds, pages, static)
+_EXPORTS = (auth, paths, config, loaders, mock, signals, metrics, feeds, pages, static)
 
 _CONCURRENCY_SEM = threading.BoundedSemaphore(64)
 _GZIP_LOCK = threading.Lock()
@@ -187,8 +187,7 @@ class Handler(BaseHTTPRequestHandler):
         except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError, TimeoutError, OSError):
             self.close_connection = True
 
-    # 安全响应头：看板只读、零外部依赖、公网入口是 auth_gate。这里挡住浏览器侧的
-    # 点击劫持 / 内容嗅探 / 越权连接，不依赖网关配置。
+    # 安全响应头：看板只读、零外部依赖，浏览器侧挡住点击劫持 / 内容嗅探 / 越权连接
     def end_headers(self):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
@@ -291,6 +290,43 @@ class Handler(BaseHTTPRequestHandler):
         except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError, TimeoutError, OSError):
             self.close_connection = True
 
+    def _send_auth_error(self, status, body, extra_headers=None):
+        self.close_connection = True
+        try:
+            self.send_response(status)
+            for hk, hv in (extra_headers or ()):
+                self.send_header(hk, hv)
+            self.send_header("Connection", "close")
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(body)
+        except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError, TimeoutError, OSError):
+            pass
+
+    def _check_auth(self, ep):
+        if ep == "/api/healthz" or not auth.enabled():
+            return True
+        ckey = auth.client_key(self.client_address[0], self.headers)
+        blocked, retry = auth.LIMITER.is_blocked(ckey)
+        if blocked:
+            self._send_auth_error(429, b"429 Too Many Requests\n", [("Retry-After", str(retry))])
+            return False
+        if not auth.authorized(self.headers.get("Authorization")):
+            blocked, retry = auth.LIMITER.record_failure(ckey)
+            if blocked:
+                self._send_auth_error(429, b"429 Too Many Requests\n", [("Retry-After", str(retry))])
+            else:
+                self._send_auth_error(
+                    401,
+                    b"401 Unauthorized\n",
+                    [("WWW-Authenticate", 'Basic realm="%s", charset="UTF-8"' % auth.AUTH_REALM)],
+                )
+            return False
+        auth.LIMITER.record_success(ckey)
+        return True
+
     def _dispatch(self):
         if not _CONCURRENCY_SEM.acquire(blocking=False):
             self.close_connection = True
@@ -298,6 +334,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             ctx = Ctx(self)
+            if not self._check_auth(ctx.ep):
+                return
             view = ROUTES.get(ctx.ep)
             if view is None:
                 for prefix, prefix_view in PREFIX_ROUTES:
@@ -373,8 +411,8 @@ def main():
     # 默认只绑回环：手工起服务时不能把无认证看板暴露到所有网卡（生产 unit 已显式传 127.0.0.1）。
     ap.add_argument("--host", default="127.0.0.1")
     args = ap.parse_args()
-    if args.host not in ("127.0.0.1", "localhost", "::1"):
-        print(f"[WARN] 监听 {args.host}：看板本身没有认证，公网暴露必须只经 auth_gate/隧道。", flush=True)
+    if args.host not in ("127.0.0.1", "localhost", "::1") and not auth.enabled():
+        print(f"[WARN] 监听 {args.host} 且未启用 AUTH_USER/AUTH_PASS：公网暴露必须走 Cloudflare Access / Tailscale 或配置 Basic Auth。", flush=True)
     print("==================================================", flush=True)
     print(" ASTROLABE (星盘) 量化监控看板服务端启动成功", flush=True)
     print(" 策略冻结: %s" % _banner_freeze_summary(), flush=True)

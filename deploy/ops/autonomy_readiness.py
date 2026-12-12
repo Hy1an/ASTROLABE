@@ -43,8 +43,10 @@ GATE_STATE = os.path.join(LIB_REPORTS, "gate_state.json")
 # autoapply 的硬判据用同一份 policy，否则"体检说可以、应用说不行"会互相矛盾）
 try:
     from lib import policy as _policy
+    from lib import schema as _schema
 except Exception:  # noqa: BLE001
     _policy = None
+    _schema = None
 
 
 def _lim():
@@ -245,6 +247,14 @@ def main():
         else:
             reasons.append("有新鲜可用证据但 dsr/wfv 未达标")
 
+    pol_doc = _policy.load()[0] if _policy is not None else None
+    fz_schema_ok, fz_schema_probs = (
+        _schema.validate_freeze_doc(fz, require_pairs=True)
+        if _schema is not None and fz
+        else (False, ["freeze.json 缺失或 schema 不可用"])
+    )
+    pol_schema_ok = bool(pol_doc is not None and "_load_error" not in pol_doc)
+
     doc = {
         "generated_at": iso_now(),
         "dry_run": dry_run,
@@ -257,6 +267,11 @@ def main():
         "why_not": reasons,
         "gate": {"min_breadth": gate, "ttl_armed": sorted(ttl.keys())},
         "gate_state_source": {"breadth": gate_src, "ttl": ttl_src},
+        "schema_checks": {
+            "freeze_ok": fz_schema_ok,
+            "freeze_problems": fz_schema_probs,
+            "policy_ok": pol_schema_ok,
+        },
         "policy": ({"source": _policy.source(), "summary": _policy.summary()}
                    if _policy is not None else {"source": None, "summary": "policy 不可用（回落 2026-11-25 口径）"}),
         "note": "体检输出；can_submit_now=false 时不要提候选，缺依据就如实说今天不该动",

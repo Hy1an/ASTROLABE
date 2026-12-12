@@ -1,7 +1,7 @@
 {
   "version": "v4.9",
   "frozen_at": "2026-11-18T07:58:30Z",
-  "strategy_sha256": "dd6de15dde1cf6db6588e5b9423a83f6fe241fd5cc60b57d78f838f270121f53",
+  "strategy_sha256": "5a5933579960ffc1290f4da4ce6e43b8c2f0871a9855df221184d449bc37448f",
   "config_sha256": "fe0667d12d07a03caa0b3b8d98733f5387ceea25b3fc33119a368dd1c8d88bde",
   "image": "freqtradeorg/freqtrade@sha256:bd52747f04d0472ea326480e4800dbaf9dda0313b04e511fe518d04e108c817b",
   "pairs": [
@@ -159,6 +159,8 @@
     }
   ],
   "active_strategy": "EmaBreakoutBreadth",
-  "active_strategy_sha256": "fbefbc9670a72b5279c1d54b20ed2cfa47d3cffc92a340c9aef51773c2bef0a8",
-  "strategy_mixins_sha256": "149348e8b5dd242416c91f08e0fe2f3d6e02a98b04e3337c6cca7695bf1c294f"
+  "active_strategy_sha256": "cd664da00073c8b0dd1ea072a4eda866227795307b2134e64461c697ec4f06df",
+  "strategy_mixins_sha256": "1ca6bdd179a84499756956c680a0187d632a4d374deeefc5bc677965a1ade17b",
+  "risk_engine_sha256": "be918248bbc7090f3b524181566cd0c3c600d6f944da5c058dab33f112faaccf",
+  "strategy_params_sha256": "92cc8fa6aab013fc828096599f2673bd7da357bdd3aef17feb65fd29c1cab300"
 }

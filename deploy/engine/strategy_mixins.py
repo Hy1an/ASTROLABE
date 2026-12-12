@@ -24,6 +24,10 @@ from freqtrade.strategy import IStrategy
 
 logger = logging.getLogger(__name__)
 _HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+
+import risk_engine  # noqa: E402
 
 # 默认常量（策略模块可声明同名顶层常量供 change.py 读写并覆盖以下默认值）
 DEFAULTS = {
@@ -35,6 +39,7 @@ DEFAULTS = {
     "MAX_STAKE_USDT": 4.00,
     "MAX_RISK_USDT": 0.14,
     "STOPLOSS_PCT": 0.03,
+    "MIN_SIGNAL_BREADTH": 3,
     "FEE_RT": 0.0020,
     "MAX_ENTRY_DEVIATION": 0.002,
     "MAX_STALE_HOURS": 12.0,
@@ -48,6 +53,7 @@ DEFAULTS = {
     "PEAK_DD_HALT_RATIO": 0.25,
     "PEAK_DD_HALT_FLOOR": 6.00,
     "NO_STAKE_CAP": False,
+    "BACKTEST_RISK_PARITY": os.environ.get("FT_BACKTEST_RISK_PARITY", "0") == "1",
 }
 
 GATE_FILE = "/srv/ft-dryrun/breadth_gate.json"
@@ -55,11 +61,7 @@ GATE_FILE = "/srv/ft-dryrun/breadth_gate.json"
 
 def _aware(dt):
     """统一成 UTC aware；freqtrade 库里可能混有 naive 时间。"""
-    if dt is None:
-        return None
-    if dt.tzinfo is None:
-        return dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc)
+    return risk_engine.ensure_utc(dt)
 
 
 def _now_iso() -> str:
@@ -73,19 +75,14 @@ def vol_scale_stake(
     scale_min=DEFAULTS["VOL_SCALE_MIN"],
     scale_max=DEFAULTS["VOL_SCALE_MAX"],
 ):
-    """PREREG-VOL 定仓公式（纯函数，便于单测）。
-
-    sigma 缺失/非正（含 NaN）→ (proposed_stake, 1.0)；否则
-    scale = clamp(vol_target/sigma, scale_min, scale_max)，返回 (proposed×scale, scale)。
-    """
-    try:
-        sv = float(sigma)
-    except (TypeError, ValueError):
-        return proposed_stake, 1.0
-    if not sv > 0:
-        return proposed_stake, 1.0
-    scale = max(scale_min, min(scale_max, vol_target / sv))
-    return proposed_stake * scale, scale
+    """PREREG-VOL 定仓公式（委托至纯标准库 risk_engine，便于实盘与离线同构）。"""
+    return risk_engine.vol_scale_stake_pure(
+        sigma,
+        proposed_stake,
+        vol_target=vol_target,
+        scale_min=scale_min,
+        scale_max=scale_max,
+    )
 
 
 def write_ledger_record(ledger_path: str, ft_instance: str, stage: str, pair: str, reason: str, **fields) -> None:
@@ -112,7 +109,7 @@ def write_ledger_record(ledger_path: str, ft_instance: str, stage: str, pair: st
 
 
 class _CfgLookupMixin:
-    """按 MRO 优先从策略实例、策略所在模块命名空间、再到 DEFAULTS 解析配置常量。"""
+    """按实例 -> 模块全局 -> strategy_params.json -> 类属性 -> DEFAULTS 解析配置常量。"""
 
     def _cfg(self, name: str):
         if name in getattr(self, "__dict__", {}):
@@ -124,6 +121,16 @@ class _CfgLookupMixin:
             mod = sys.modules.get(cls.__module__)
             if mod is not None and hasattr(mod, name):
                 return getattr(mod, name)
+        for cls in type(self).__mro__:
+            ns = cls.__dict__.get("_MODULE_GLOBALS")
+            sp = ns.get("_STRATEGY_PARAMS") if isinstance(ns, dict) else None
+            if isinstance(sp, dict) and name in sp:
+                return sp[name]
+        for cls in type(self).__mro__:
+            if name in cls.__dict__:
+                val = cls.__dict__[name]
+                if not callable(val):
+                    return val
         return DEFAULTS[name]
 
 
@@ -138,6 +145,10 @@ class SignalLedgerMixin(_CfgLookupMixin):
 
     def _live_mode(self) -> bool:
         return self._runmode() in ("live", "dry_run")
+
+    def _risk_guards_active(self) -> bool:
+        """实盘/dry-run 必开；回测模式下可通过 FT_BACKTEST_RISK_PARITY=1 显式启用同构风控。"""
+        return self._live_mode() or bool(self._cfg("BACKTEST_RISK_PARITY"))
 
     def _paused(self) -> bool:
         try:
@@ -260,9 +271,9 @@ class RiskBrakeMixin(_CfgLookupMixin):
             return None
 
     def _data_sanity(self, pair: str, current_time):
-        """数据护栏：实时模式下数据缺失/陈旧/异常波幅一律 fail-closed 拒绝入场。"""
+        """数据护栏：实时模式或启用回测同构时，数据缺失/陈旧/异常波幅一律 fail-closed 拒绝入场。"""
         try:
-            if not self._live_mode():
+            if not self._risk_guards_active():
                 return True, None
             info = self._candle_info(pair, current_time)
             if info is None:
@@ -293,9 +304,9 @@ class RiskBrakeMixin(_CfgLookupMixin):
             return False, "sanity_exception"
 
     def _entry_deviation_ok(self, pair: str, rate) -> bool:
-        """成交价相对触发信号那根最新已收盘 K 线（iloc[-1]）收盘价偏离 ≤0.2%；实时异常 fail-closed。"""
+        """成交价相对触发信号那根最新已收盘 K 线（iloc[-1]）收盘价偏离 ≤0.2%；异常 fail-closed。"""
         try:
-            if not self._live_mode():
+            if not self._risk_guards_active():
                 return True
             df = self.dp.get_pair_dataframe(pair, self.timeframe)
             if df is None or len(df) < 1:
@@ -382,9 +393,31 @@ class RiskBrakeMixin(_CfgLookupMixin):
             res["equity_based"] = False
         return res
 
+    def _risk_engine(self) -> risk_engine.RiskEngine:
+        """基于当前解析后的冻结配置构建纯标准库 RiskEngine 实例。"""
+        cfg = risk_engine.RiskConfig(
+            max_stake_usdt=float(self._cfg("MAX_STAKE_USDT")),
+            max_risk_usdt=float(self._cfg("MAX_RISK_USDT")),
+            stoploss_pct=float(self._cfg("STOPLOSS_PCT")),
+            fee_rt=float(self._cfg("FEE_RT")),
+            max_entry_deviation=float(self._cfg("MAX_ENTRY_DEVIATION")),
+            max_stale_hours=float(self._cfg("MAX_STALE_HOURS")),
+            max_candle_move=float(self._cfg("MAX_CANDLE_MOVE")),
+            vol_target=float(self._cfg("VOL_TARGET")),
+            vol_scale_min=float(self._cfg("VOL_SCALE_MIN")),
+            vol_scale_max=float(self._cfg("VOL_SCALE_MAX")),
+            vol_lookback=int(self._cfg("VOL_LOOKBACK")),
+            max_daily_entries=int(self._cfg("MAX_DAILY_ENTRIES")),
+            monthly_loss_halt=float(self._cfg("MONTHLY_LOSS_HALT")),
+            peak_dd_halt_floor=float(self._cfg("PEAK_DD_HALT_FLOOR")),
+            peak_dd_halt_ratio=float(self._cfg("PEAK_DD_HALT_RATIO")),
+            no_stake_cap=bool(self._cfg("NO_STAKE_CAP")),
+        )
+        return risk_engine.RiskEngine(cfg)
+
     def _halt_threshold(self, peak):
-        """熔断线：相对峰值 25% 与绝对下限 6.00U 取更严者（100U 资金下由比例线主导）。"""
-        return max(self._cfg("PEAK_DD_HALT_FLOOR"), abs(peak) * self._cfg("PEAK_DD_HALT_RATIO"))
+        """熔断线：委托 RiskEngine 计算，相对峰值 25% 与绝对下限 6.00U 取更严者。"""
+        return self._risk_engine().halt_threshold(peak)
 
     def _load_risk_state(self):
         try:
@@ -428,8 +461,8 @@ class RiskBrakeMixin(_CfgLookupMixin):
         return total
 
     def _equity_view(self, current_time, trades):
-        """含浮亏权益（仅 live/dry_run 且 wallets 可用时启用；保留既有 open_halt_id 等状态键）。"""
-        if self._runmode() not in ("dry_run", "live"):
+        """含浮亏权益（live/dry_run 或显式开启回测同构且 wallets 可用时启用；保留 open_halt_id）。"""
+        if not self._risk_guards_active():
             return None
         wallets = getattr(self, "wallets", None)
         if wallets is None:
@@ -438,41 +471,24 @@ class RiskBrakeMixin(_CfgLookupMixin):
         unreal = self._open_unrealized(trades)
         equity = base + unreal
         st = self._load_risk_state()
-        start = st.get("starting_equity")
-        if start is None:
-            cfg = getattr(self, "config", None) or {}
-            start = float(cfg.get("dry_run_wallet") or equity)
+        cfg = getattr(self, "config", None) or {}
+        default_start = cfg.get("dry_run_wallet")
         now = _aware(current_time) or datetime.now(timezone.utc)
-        dkey = now.strftime("%Y-%m-%d")
-        mkey = now.strftime("%Y-%m")
-        day_open = float(st["day_open"]) if (st.get("day") == dkey and "day_open" in st) else equity
-        month_open = float(st["month_open"]) if (st.get("month") == mkey and "month_open" in st) else equity
-        hw = max(float(st.get("high_water", equity)), equity)
-        updates = {
-            "starting_equity": start,
-            "high_water": hw,
-            "day": dkey,
-            "day_open": day_open,
-            "month": mkey,
-            "month_open": month_open,
-        }
-        # 仅在关键风控基准发生变化时原子写盘，并用 update() 保留 open_halt_id / halt_reason 等既有关联键
-        dirty = any(st.get(k) != v for k, v in updates.items()) or not os.path.isfile(self._cfg("RISK_STATE_PATH"))
+        next_state, metrics = self._risk_engine().update_equity_state(
+            now,
+            equity,
+            prev_state=st,
+            starting_equity_default=float(default_start) if default_start is not None else equity,
+        )
+        # 仅在关键风控基准发生变化时原子写盘；next_state 已严格保留 open_halt_id 等关联键
+        dirty = (
+            any(st.get(k) != next_state.get(k) for k in ("starting_equity", "high_water", "day", "day_open", "month", "month_open"))
+            or not os.path.isfile(self._cfg("RISK_STATE_PATH"))
+        )
         if dirty:
-            st.update(updates)
-            self._save_risk_state(st)
-        return {
-            "peak": hw,
-            "high_water": hw,
-            "drawdown": hw - equity,
-            "cum_pnl": equity - start,
-            "day_pnl": equity - day_open,
-            "month_pnl": equity - month_open,
-            "equity": equity,
-            "unrealized": unreal,
-            "starting_equity": start,
-            "dd_ratio": ((hw - equity) / hw) if hw > 0 else 0.0,
-        }
+            self._save_risk_state(next_state)
+        metrics["unrealized"] = unreal
+        return metrics
 
     def _halt_events_path(self):
         return os.path.join(os.path.dirname(self._cfg("RISK_STATE_PATH")), "halt_events.jsonl")
@@ -490,6 +506,8 @@ class RiskBrakeMixin(_CfgLookupMixin):
             ("active_strategy_sha256", os.path.join(_HERE, f"{cls_name}.py")),
             ("strategy_sha256", os.path.join(_HERE, "EmaBreakout.py")),
             ("mixins_sha256", os.path.join(_HERE, "strategy_mixins.py")),
+            ("risk_engine_sha256", os.path.join(_HERE, "risk_engine.py")),
+            ("strategy_params_sha256", risk_engine.resolve_params_path(base_dir=_HERE)),
             ("config_sha256", "/freqtrade/user_data/config.json"),
         ]
         out = {}
@@ -593,44 +611,50 @@ class RiskBrakeMixin(_CfgLookupMixin):
         return True
 
     def _brake_decision(self, st):
-        # 优先守住已持久化的硬熔断状态：权益微幅反弹或跨月不得自动解锁，必须凭 HALT_RESET 复位
+        # 优先守住已持久化的硬熔断状态，判决规则统一委托 RiskEngine（实盘/回测同构）
         persisted = {}
         try:
             persisted = self._load_risk_state() or {}
         except Exception:
             persisted = {}
-        if persisted.get("open_halt_id"):
-            h_reason = persisted.get("halt_reason") or "peak_drawdown_halt"
-            h_detail = st.get("month_pnl", 0.0) if h_reason == "monthly_loss_halt" else st.get("drawdown", 0.0)
+        try:
+            cred = self._read_reset_credential()
+        except Exception:
+            cred = None
+
+        eng = self._risk_engine()
+        dec = eng.evaluate_brake(st, persisted, day_entries=0, reset_cred=cred, require_reset_reason=False)
+        if dec.action == "ok":
+            return "ok", None, None
+
+        detail_val = float(dec.detail.get("value", 0.0))
+        if dec.action == "halt_reset":
+            try:
+                if not persisted.get("open_halt_id"):
+                    self._ensure_halt_event(st, "monthly_loss_halt" if "monthly" in str(dec.reason) else "peak_drawdown_halt", dec.detail.get("threshold", 0.0))
+                if self._try_reset(st):
+                    return "halt_reset", dec.reason, detail_val
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("持久熔断复位执行异常，保持 halt: %s", exc)
+            return "halt", str(dec.reason or "peak_drawdown_halt").replace("_reset", ""), detail_val
+
+        # dec.action == "halt"
+        if not persisted.get("open_halt_id"):
+            try:
+                self._ensure_halt_event(st, dec.reason, dec.detail.get("threshold", 0.0))
+                if self._try_reset(st):
+                    return "halt_reset", str(dec.reason) + "_reset", detail_val
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("熔断事件记录失败，按 halt 处理: %s", exc)
+        else:
+            # 再核验一次凭据以防 _ensure_halt_event 外部异常场景
             try:
                 if self._try_reset(st):
-                    reset_reason = h_reason + "_reset" if str(h_reason).endswith("_halt") else "peak_drawdown_halt_reset"
-                    return "halt_reset", reset_reason, h_detail
+                    reset_r = str(dec.reason) + "_reset" if str(dec.reason).endswith("_halt") else "peak_drawdown_halt_reset"
+                    return "halt_reset", reset_r, detail_val
             except Exception as exc:  # noqa: BLE001
                 logger.warning("持久熔断复位校验异常，保持 halt: %s", exc)
-            return "halt", h_reason, h_detail
-
-        threshold = self._halt_threshold(st["peak"])
-        if st["drawdown"] >= threshold:
-            try:
-                self._ensure_halt_event(st, "peak_drawdown_halt", threshold)
-                if self._try_reset(st):
-                    return "halt_reset", "peak_drawdown_halt_reset", st["drawdown"]
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("熔断事件记录失败，按 halt 处理: %s", exc)
-                return "halt", "peak_drawdown_halt", st["drawdown"]
-            return "halt", "peak_drawdown_halt", st["drawdown"]
-        monthly_halt = self._cfg("MONTHLY_LOSS_HALT")
-        if st["month_pnl"] <= -monthly_halt:
-            try:
-                self._ensure_halt_event(st, "monthly_loss_halt", monthly_halt)
-                if self._try_reset(st):
-                    return "halt_reset", "monthly_loss_halt_reset", st["month_pnl"]
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("熔断事件记录失败，按 halt 处理: %s", exc)
-                return "halt", "monthly_loss_halt", st["month_pnl"]
-            return "halt", "monthly_loss_halt", st["month_pnl"]
-        return "ok", None, None
+        return "halt", dec.reason, detail_val
 
     def bot_loop_start(self, **kwargs):
         try:
@@ -666,7 +690,7 @@ class RiskBrakeMixin(_CfgLookupMixin):
                 logger.warning("PAUSED 标记存在，拒绝 %s 入场", pair)
                 return 0
 
-            if self._live_mode():
+            if self._risk_guards_active():
                 try:
                     st = self._risk_state(current_time)
                 except Exception:
@@ -724,7 +748,7 @@ class RiskBrakeMixin(_CfgLookupMixin):
             if not ok:
                 return False
 
-            if self._live_mode():
+            if self._risk_guards_active():
                 try:
                     st = self._risk_state(current_time)
                 except Exception:

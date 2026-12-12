@@ -23,7 +23,7 @@ class EmaBreakoutBreadth(EmaBreakout):
 
     def _breadth_need(self):
         return BreadthGateMixin.read_breadth_need(
-            default_need=int(self.MIN_SIGNAL_BREADTH),
+            default_need=int(self._cfg("MIN_SIGNAL_BREADTH")),
             gate_file=GATE_FILE,
         )
 

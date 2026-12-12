@@ -100,6 +100,15 @@ def main():
                 drift.append("strategy_mixins.py 缺失")
             elif mixins_expected != sha(mixins_path):
                 drift.append("strategy_mixins_sha256")
+        for extra_key, fname in (("risk_engine_sha256", "risk_engine.py"),
+                                 ("strategy_params_sha256", "strategy_params.json")):
+            expected_h = fz.get(extra_key)
+            if expected_h:
+                extra_p = os.path.join(os.path.dirname(STRATEGY), fname)
+                if not os.path.isfile(extra_p):
+                    drift.append("%s 缺失" % fname)
+                elif expected_h != sha(extra_p):
+                    drift.append(extra_key)
         detail["active_strategy"] = act_name
         cfg_pairs = jsonio.load(CONFIG).get("exchange", {}).get("pair_whitelist", [])
         if sorted(fz.get("pairs") or []) != sorted(cfg_pairs):

@@ -16,6 +16,7 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
+from risk_engine import apply_strategy_params  # noqa: E402
 from strategy_mixins import (  # noqa: E402
     RiskBrakeMixin,
     SignalLedgerMixin,
@@ -100,3 +101,7 @@ class EmaBreakout(RiskBrakeMixin, SignalLedgerMixin, IStrategy):
             "exit_long",
         ] = 1
         return dataframe
+
+
+# 启动时加载 strategy_params.json（文件缺失时静默保留上述冻结默认值）
+apply_strategy_params(globals(), EmaBreakout, base_dir=_HERE)

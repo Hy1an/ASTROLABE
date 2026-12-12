@@ -1,0 +1,17 @@
+[Unit]
+Description=ASTROLABE Hermes opbus 标准本地 MCP Server（Unix Domain Socket）
+Documentation=file:///srv/ft-dryrun/ops/opbus_mcp.py
+After=local-fs.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/srv/ft-dryrun
+ExecStart=/usr/bin/python3 /srv/ft-dryrun/ops/opbus_mcp.py --transport unix --socket /srv/ft-dryrun/opbus/mcp.sock
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=10
+Nice=5
+
+[Install]
+WantedBy=multi-user.target

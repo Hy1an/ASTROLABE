@@ -5,9 +5,9 @@
 ## 1. 调度职责红线（避免两套调度互相踩踏）
 
 1. **systemd 只管进程存活、确定性主周期与路径事件**：
-   - 常驻服务保活（`ft-agent.service`、`astrolabe-webui.service`、`astrolabe-webui-gate.service`）；
+   - 常驻服务保活（`ft-agent.service`、`astrolabe-webui.service`、`ft-opbus-mcp.service`）；
    - 确定性脚本链与脉搏守卫（`ft-pulse.timer`、`ft-cycle.timer`、`ft-daily.timer`、`ft-backup.timer` 等）；
-   - 路径哨兵与失败钩子（`ft-kill.path`、`ft-opbus.path`、`ft-alert@.service`、`worker-farm.path`）。
+   - 路径哨兵与失败钩子（`ft-kill.path`、`ft-alert@.service`、`worker-farm.path`；旧文件队列 `ft-opbus.path` 作为 MCP 就绪前的过渡兼容）。
 2. **Hermes（`magpie` cron）只管自然语言任务**：
    - 只读聚合包（`brief_pack.json` / `weekly_pack.json` / `farm_gaps.json`）生成晨报、周报与沙箱提案；
    - **禁止**在 Hermes cron 里排系统巡检或重复拉取上游大文件；**禁止**自建任务向用户发 Telegram 消息（`deliver` 强制 `local`）。
@@ -22,12 +22,13 @@
 | 节奏 / 触发条件 | 节点 | 触发源（权威入口） | 执行动作 | 文件锁 / 限流 | 说明 |
 |---|---|---|---|---|---|
 | 常驻守护 (`Restart=always`, 300s 周期) | PRIMARY | `ft-agent.service` (`ft_agent.py`) | 引擎/容器/timer/告警状态只读巡检 | 单实例进程 | `CYCLE_SECONDS=300` |
-| 常驻服务 (`Restart=always`) | PRIMARY | `astrolabe-webui.service` / `astrolabe-webui-gate.service` | 看板服务端 (`:8765`) + Auth 网关 (`:8766`) | 单实例进程 | 只读挂载 `/srv/ft-dryrun` |
+| 常驻服务 (`Restart=always`) | PRIMARY | `astrolabe-webui.service` | 单进程看板与可选内建 Basic Auth (`127.0.0.1:8765`) | 单实例进程 | 只读挂载 `/srv/ft-dryrun`；对接 Zero Trust 或 `AUTH_USER`/`AUTH_PASS` |
+| 常驻/按需 MCP (`stdio` / `unix`) | PRIMARY | `ft-opbus-mcp.service` (`ops/opbus_mcp.py`) | 暴露强类型 MCP 工具 (`tools/list`, `tools/call`)，直连宿主执行与审计 | `/srv/ft-dryrun/opbus/.lock` | 监听 `/srv/ft-dryrun/opbus/mcp.sock`（亦支持 `stdio` 按需拉起） |
 | 每 5 分钟 (`*:0/5`) | PRIMARY | `ft-pulse.timer` → `ft-pulse.service` (`ops/pulse.sh`) | ① `live_status.py`（5m）<br>② `budget_guard.py --alert`（≥840s 节流即 15m）<br>③ `hermes_wake.py --once`（5m） | `/run/lock/ft-pulse.lock`<br>`/srv/ft-dryrun/reports/.hermes_wake.lock` | 合并原 3 组高频 timer；`hermes_wake` 每小时 ≤4 次且受预算闸门控制 |
 | 每 10 分钟 (`*:00/10`) | PRIMARY | `primary-watch-backup.timer` → `primary-watch-backup.sh` | 双向看门狗：探测 BACKUP 存活 | — | 连续失联告警 |
 | 每 10 分钟 (`*:0/10`) | BACKUP | `primary-watch.timer` → `primary-watch.sh` | 双向看门狗：探测 PRIMARY 与备份年龄 | — | 备份陈旧告警 |
 | 出现 `KILL` 文件即触发 | PRIMARY | `ft-kill.path` → `ft-kill.service` (`ops/ctl.sh kill`) | 紧急刹车：强平 + 停机 + PAUSED + TG | 幂等文件哨兵 | 由 `kill_guard.py` 或人工触发 |
-| 出现 `opbus/request/*.json` | PRIMARY | `ft-opbus.path` → `ft-opbus.service` (`ops/opbus.py --once`) | 校验并执行 Hermes 运维请求单 | `/srv/ft-dryrun/opbus/.lock` | WRITE 每小时限流 |
+| 过渡目录驱动（兼容） | PRIMARY | `ft-opbus.path` → `ft-opbus.service` (`ops/opbus.py --once`) | 兼容历史 `opbus/request/*.json` 请求单投递 | `/srv/ft-dryrun/opbus/.lock` | MCP UDS 稳定接管后可 `disable --now ft-opbus.path` |
 | 出现 `/root/worker-run/farm-now` | BACKUP | `worker-farm.path` → `worker-farm.service` (`farm_wake.py`) | 按需唤醒 Worker 执行农场回测队列 | `ExecStartPre` 先删标志；Worker 侧 `worker.lock` | 最长等待 110 分钟 (`TimeoutStartSec=7200`) |
 | 单元失败钩子 (`OnFailure`) | PRIMARY | `ft-alert@.service` (`ops/unit_fail.py %i`) | 抓 `journalctl` 尾部并写入 `unit_failures.jsonl` + 告警 | 告警去重窗 | 仅由关键链 `OnFailure` 触发 |
 
@@ -53,4 +54,5 @@
 
 - **`ft-contract-check.{service,timer}`**：已并入 `ft-cycle`（`ops/cycle.sh` 新增 `contract-check --alert --soft`，与 `daily_chain.sh` 口径一致）。
 - **`ft-live-status.{service,timer}` + `ft-budget-guard.{service,timer}` + `ft-hermes-wake.{service,timer}`**：已统一合并为 `ft-pulse.{service,timer}`（`ops/pulse.sh`，使用 `/run/lock/ft-pulse.lock` 防重入）。
-- **旧宿主机升级迁移**：如旧机曾启用上述已退役单元，升级时须人工执行 `systemctl disable --now ft-contract-check.timer ft-live-status.timer ft-budget-guard.timer ft-hermes-wake.timer` 并清理旧 unit 文件，再启用 `ft-pulse.timer`。
+- **`astrolabe-webui-gate.service` (`auth_gate.py`)**：已收编进 `astrolabe-webui.service` (`webui/server.py` + `astrolabe/auth.py` 单进程，默认适配 Cloudflare Access / Tailscale，配 `AUTH_USER`/`AUTH_PASS` 即原生开启 Basic Auth + 429 限流)。
+- **旧宿主机升级迁移**：如旧机曾启用上述已退役单元，升级时须人工执行 `systemctl disable --now ft-contract-check.timer ft-live-status.timer ft-budget-guard.timer ft-hermes-wake.timer astrolabe-webui-gate.service` 并清理旧 unit 文件，再启用 `ft-pulse.timer` 与 `astrolabe-webui.service`（按需启用 `ft-opbus-mcp.service`）。

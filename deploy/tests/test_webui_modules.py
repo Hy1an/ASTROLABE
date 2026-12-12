@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-"""WebUI 核心模块边界单测：astrolabe/metrics.py、astrolabe/signals.py 与 auth_gate.py。"""
+"""WebUI 核心模块边界单测：astrolabe/metrics.py、astrolabe/signals.py 与单进程 auth 收编。"""
 import base64
-import importlib.util
 import sys
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -16,14 +15,12 @@ WEBUI_CANDIDATES = (
 WEBUI_DIR = next((p for p in WEBUI_CANDIDATES if (p / "astrolabe" / "metrics.py").is_file()), None)
 
 
-def _load_auth_gate():
-    p = WEBUI_DIR / "deploy" / "auth_gate.py"
-    if not p.is_file():
-        p = WEBUI_DIR / "auth_gate.py"
-    spec = importlib.util.spec_from_file_location("auth_gate_under_test", str(p))
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+def _load_webui_auth_and_server():
+    if str(WEBUI_DIR) not in sys.path:
+        sys.path.insert(0, str(WEBUI_DIR))
+    import server as webui_server
+    from astrolabe import auth as webui_auth
+    return webui_auth, webui_server
 
 
 @unittest.skipIf(WEBUI_DIR is None, "webui 目录不在候选路径")
@@ -177,7 +174,7 @@ class TestSignalsBoundaries(unittest.TestCase):
 class TestAuthGateBoundaries(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.AG = _load_auth_gate()
+        cls.AG, cls.SRV = _load_webui_auth_and_server()
 
     def test_rate_limiter_block_expiry_and_reset(self):
         lim = self.AG.RateLimiter(max_failures=3, window_sec=60, block_sec=120)
@@ -198,28 +195,23 @@ class TestAuthGateBoundaries(unittest.TestCase):
         with patch.object(self.AG, "AUTH_USER", "admin"), patch.object(self.AG, "AUTH_PASS", "s3cr3t"):
             good = "Basic " + base64.b64encode(b"admin:s3cr3t").decode()
             bad = "Basic " + base64.b64encode(b"admin:wrong").decode()
-            self.assertTrue(self.AG._authorized(good))
-            self.assertFalse(self.AG._authorized(bad))
-            self.assertFalse(self.AG._authorized("Bearer abc"))
-            self.assertFalse(self.AG._authorized("Basic !!!invalid!!!"))
-            self.assertFalse(self.AG._authorized(""))
+            self.assertTrue(self.AG.enabled())
+            self.assertTrue(self.AG.authorized(good))
+            self.assertFalse(self.AG.authorized(bad))
+            self.assertFalse(self.AG.authorized("Bearer abc"))
+            self.assertFalse(self.AG.authorized("Basic !!!invalid!!!"))
+            self.assertFalse(self.AG.authorized(""))
 
-        h = self.AG.Handler.__new__(self.AG.Handler)
-        h.headers = {"CF-Connecting-IP": "9.9.9.9", "X-Forwarded-For": "8.8.8.8, 1.1.1.1"}
-        h.client_address = ("127.0.0.1", 12345)
-        self.assertEqual(h._client_key(), "9.9.9.9")
-
-        h.headers = {"X-Forwarded-For": "8.8.8.8, 1.1.1.1"}
-        self.assertEqual(h._client_key(), "8.8.8.8")
-
+        hdrs = {"CF-Connecting-IP": "9.9.9.9", "X-Forwarded-For": "8.8.8.8, 1.1.1.1"}
+        self.assertEqual(self.AG.client_key("127.0.0.1", hdrs), "9.9.9.9")
+        self.assertEqual(self.AG.client_key("127.0.0.1", {"X-Forwarded-For": "8.8.8.8, 1.1.1.1"}), "8.8.8.8")
         # 非回环来源不得伪造 CF/XFF 绕过限流键
-        h.client_address = ("192.0.2.55", 12345)
-        self.assertEqual(h._client_key(), "192.0.2.55")
+        self.assertEqual(self.AG.client_key("192.0.2.55", hdrs), "192.0.2.55")
 
     def test_auth_gate_dos_and_protocol_hardening(self):
-        # 1) 只读网关不暴露 do_POST，且设置了 socket 超时防 Slowloris
-        self.assertFalse(hasattr(self.AG.Handler, "do_POST"))
-        self.assertEqual(self.AG.Handler.timeout, 15)
+        # 1) 单进程只读服务端不暴露 do_POST，且设置了 socket 超时防 Slowloris
+        self.assertFalse(hasattr(self.SRV.Handler, "do_POST"))
+        self.assertEqual(self.SRV.Handler.timeout, 15)
 
         # 2) RateLimiter 在大量唯一 IP 洪泛下必须受 max_keys 上限约束
         lim = self.AG.RateLimiter(max_failures=5, window_sec=60, block_sec=120, max_keys=8)
@@ -230,71 +222,55 @@ class TestAuthGateBoundaries(unittest.TestCase):
         # 3) 非 ASCII UTF-8 凭据不得因 compare_digest(str) 抛 TypeError
         with patch.object(self.AG, "AUTH_USER", "管理员"), patch.object(self.AG, "AUTH_PASS", "密码#1"):
             tok = base64.b64encode("管理员:密码#1".encode("utf-8")).decode("ascii")
-            self.assertTrue(self.AG._authorized("Basic " + tok))
+            self.assertTrue(self.AG.authorized("Basic " + tok))
 
-        # 4) 端到端 HTTP 验证：401 关闭连接、502 不泄密、HEAD 保留 Content-Length
+        # 4) 端到端单进程验证：Zero Trust（无口令直接放行）、开启口令后 /api/healthz 免鉴权、
+        #    未授权 401 强制关连接、授权后 HEAD 保留 Content-Length
         import http.client
         import threading
-        from http.server import BaseHTTPRequestHandler, HTTPServer
 
-        class _Up(BaseHTTPRequestHandler):
-            protocol_version = "HTTP/1.1"
+        srv = self.SRV.ThreadingHTTPServer(("127.0.0.1", 0), self.SRV.Handler)
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
 
-            def log_message(self, *a):
-                pass
+        # 默认 AUTH_USER/AUTH_PASS 为空：Zero Trust / Cloudflare Access 模式下直接 200
+        with patch.object(self.AG, "AUTH_USER", ""), patch.object(self.AG, "AUTH_PASS", ""):
+            c0 = http.client.HTTPConnection("127.0.0.1", srv.server_port, timeout=5)
+            c0.request("GET", "/api/healthz")
+            r0 = c0.getresponse()
+            r0.read()
+            self.assertEqual(r0.status, 200)
+            c0.close()
 
-            def do_HEAD(self):
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", "123")
-                self.end_headers()
-
-        up = HTTPServer(("127.0.0.1", 0), _Up)
-        up_t = threading.Thread(target=up.serve_forever, daemon=True)
-        up_t.start()
-        self.addCleanup(up.server_close)
-        self.addCleanup(up.shutdown)
-
-        gate = self.AG.ThreadingHTTPServer(("127.0.0.1", 0), self.AG.Handler)
-        gate_t = threading.Thread(target=gate.serve_forever, daemon=True)
-        gate_t.start()
-        self.addCleanup(gate.server_close)
-        self.addCleanup(gate.shutdown)
-
-        with patch.object(self.AG, "AUTH_USER", "u"), \
-             patch.object(self.AG, "AUTH_PASS", "p"), \
-             patch.object(self.AG, "UPSTREAM_PORT", up.server_port):
+        # 配置 AUTH_USER/AUTH_PASS：启用单进程 Basic Auth 兜底
+        with patch.object(self.AG, "AUTH_USER", "u"), patch.object(self.AG, "AUTH_PASS", "p"):
             self.AG.LIMITER.record_success("127.0.0.1")
-            c = http.client.HTTPConnection("127.0.0.1", gate.server_port, timeout=5)
-            c.request("GET", "/api/status")
-            r1 = c.getresponse()
+            c_h = http.client.HTTPConnection("127.0.0.1", srv.server_port, timeout=5)
+            c_h.request("GET", "/api/healthz")
+            rh = c_h.getresponse()
+            rh.read()
+            self.assertEqual(rh.status, 200, "探针必须始终放行")
+            c_h.close()
+
+            c1 = http.client.HTTPConnection("127.0.0.1", srv.server_port, timeout=5)
+            c1.request("GET", "/api/status?mock=1")
+            r1 = c1.getresponse()
             r1.read()
             self.assertEqual(r1.status, 401)
             self.assertEqual(r1.getheader("Connection"), "close")
-            c.close()
+            c1.close()
 
             hdr = {"Authorization": "Basic " + base64.b64encode(b"u:p").decode()}
-            c2 = http.client.HTTPConnection("127.0.0.1", gate.server_port, timeout=5)
-            c2.request("HEAD", "/api/status", headers=hdr)
+            c2 = http.client.HTTPConnection("127.0.0.1", srv.server_port, timeout=5)
+            c2.request("HEAD", "/api/status?mock=1", headers=hdr)
             r2 = c2.getresponse()
             r2.read()
             self.assertEqual(r2.status, 200)
-            self.assertEqual(r2.getheader("Content-Length"), "123")
+            cl = int(r2.getheader("Content-Length") or "0")
+            self.assertGreater(cl, 0)
             c2.close()
-
-        # 502 错误不得把内网端口或异常文本回显给客户端
-        with patch.object(self.AG, "AUTH_USER", "u"), \
-             patch.object(self.AG, "AUTH_PASS", "p"), \
-             patch.object(self.AG, "UPSTREAM_PORT", 1):
-            self.AG.LIMITER.record_success("127.0.0.1")
-            hdr = {"Authorization": "Basic " + base64.b64encode(b"u:p").decode()}
-            c3 = http.client.HTTPConnection("127.0.0.1", gate.server_port, timeout=5)
-            c3.request("GET", "/api/status", headers=hdr)
-            r3 = c3.getresponse()
-            body3 = r3.read()
-            self.assertEqual(r3.status, 502)
-            self.assertEqual(body3, b"502 Bad Gateway\n")
-            c3.close()
 
 
 if __name__ == "__main__":

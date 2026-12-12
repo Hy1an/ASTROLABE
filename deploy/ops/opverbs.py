@@ -180,10 +180,10 @@ def b_daily_dry(a):
 
 RESTARTABLE = {
     "webui": "astrolabe-webui.service",
-    "webui-gate": "astrolabe-webui-gate.service",
     "ft-cycle": "ft-cycle.service",
     "ft-daily": "ft-daily.service",
     "ft-backup": "ft-backup.service",
+    "opbus-mcp": "ft-opbus-mcp.service",
 }
 
 def b_svc_restart(a):
@@ -342,7 +342,7 @@ VERBS = {
     "daily.dry":    {"risk": WRITE, "build": b_daily_dry,   "timeout": 900, "doc": "每日链 dry-run（不落副作用，args.reason）", "rate": True},
 
     "svc.restart":  {"risk": WRITE, "build": b_svc_restart, "timeout": 120,
-                     "doc": "重启白名单服务 name=webui|webui-gate|ft-cycle|ft-daily|ft-backup（args.reason）", "rate": True},
+                     "doc": "重启白名单服务 name=webui|ft-cycle|ft-daily|ft-backup|opbus-mcp（args.reason）", "rate": True},
     "heal.farm":    {"risk": WRITE, "build": b_heal_farm, "timeout": 180,
                      "doc": "清掉农场失败计数并重排失败任务（幂等，args.reason）", "rate": True},
     "propose.change": {"risk": WRITE, "build": b_propose_change, "timeout": 20,

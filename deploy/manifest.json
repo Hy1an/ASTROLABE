@@ -414,6 +414,20 @@
       "owner": "root:root"
     },
     {
+      "src": "deploy/tests/test_schema_and_parity.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/tests/test_schema_and_parity.py",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/tests/test_opbus_mcp.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/tests/test_opbus_mcp.py",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
       "src": "deploy/tests/test_change_safety.py",
       "node": "primary",
       "dest": "/srv/ft-dryrun/ops/tests/test_change_safety.py",
@@ -561,19 +575,19 @@
       "canonical": true
     },
     {
+      "src": "webui/astrolabe/auth.py",
+      "node": "primary",
+      "dest": "/srv/webui/astrolabe/auth.py",
+      "mode": "0644",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
       "src": "webui/index.html",
       "node": "primary",
       "dest": "/srv/webui/index.html",
       "mode": "0644",
       "owner": "root:root"
-    },
-    {
-      "src": "webui/deploy/auth_gate.py",
-      "node": "primary",
-      "dest": "/srv/webui/auth_gate.py",
-      "mode": "0755",
-      "owner": "root:root",
-      "canonical": true
     },
     {
       "src": "webui/vendor/chart.umd.min.js",
@@ -716,13 +730,6 @@
       "owner": "root:root"
     },
     {
-      "src": "deploy/units/astrolabe-webui-gate.service",
-      "node": "primary",
-      "dest": "/etc/systemd/system/astrolabe-webui-gate.service",
-      "mode": "0644",
-      "owner": "root:root"
-    },
-    {
       "src": "deploy/units/astrolabe-webui.service",
       "node": "primary",
       "dest": "/etc/systemd/system/astrolabe-webui.service",
@@ -852,6 +859,13 @@
       "src": "deploy/units/ft-opbus.service",
       "node": "primary",
       "dest": "/etc/systemd/system/ft-opbus.service",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/units/ft-opbus-mcp.service",
+      "node": "primary",
+      "dest": "/etc/systemd/system/ft-opbus-mcp.service",
       "mode": "0644",
       "owner": "root:root"
     },
@@ -1121,6 +1135,14 @@
       "src": "deploy/ops/lib/policy.py",
       "node": "primary",
       "dest": "/srv/ft-dryrun/ops/lib/policy.py",
+      "mode": "0644",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "deploy/ops/lib/schema.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/lib/schema.py",
       "mode": "0644",
       "owner": "root:root",
       "canonical": true
@@ -1410,6 +1432,14 @@
       "src": "deploy/ops/opbus.py",
       "node": "primary",
       "dest": "/srv/ft-dryrun/ops/opbus.py",
+      "mode": "0644",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "deploy/ops/opbus_mcp.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/opbus_mcp.py",
       "mode": "0644",
       "owner": "root:root",
       "canonical": true

@@ -27,10 +27,10 @@
 
 ## 核心特性
 
-- **交易内核与硬风控**：基于 Freqtrade Dry-Run（OKX 25 对现货、4 槽并发、`v4.9` 冻结基线），[`EmaBreakout.py`](deploy/engine/EmaBreakout.py) 精简为纯信号逻辑，风控刹车与广度闸门抽离至 [`strategy_mixins.py`](deploy/engine/strategy_mixins.py)（含 `vol_target` 缩仓与 fail-closed 三层硬熔断）。
-- **确定性运维闭环**：`deploy/ops/` 按 `risk`/`farm`/`bus`/`reporting`/`sync` 领域模块化组织并提供 `python -m ops <command>` 统一入口；`systemd` 收敛为 28 个单元（单一权威清单见 [`SCHEDULING.md`](deploy/SCHEDULING.md)），串联每 5 分钟脉搏守卫（`ft-pulse.timer`）、每小时同步（`cycle.sh`）、每日链（`daily_chain.sh`）与加密备份（`backup_chain.sh`）。
-- **零依赖 WebUI 看板**：纯 Python 标准库后端 + Zero-CDN 本地静态资源（前端 `webui/assets/*.js` 配 JSDoc + `tsc --noEmit` 静态防线），开箱支持 **Mock 确定性仿真** 与 **Live 实盘直连**双模。
-- **不限框架的 AI 旁路**：[`SOUL.md`](deploy/hermes/SOUL.md) 精简为 ~3.6 KB 红线与路由索引（详细手册按需加载 `references/`），沙箱内**零交易所密钥、无宿主 Shell**，主机动作严格收敛为 `opverbs` 固定 argv 动词，策略变体必须通过 AST 静态安检。
+- **交易内核与同构风控**：基于 Freqtrade Dry-Run（OKX 25 对现货、4 槽并发、`v4.9` 冻结基线），[`EmaBreakout.py`](deploy/engine/EmaBreakout.py) 与 [`strategy_mixins.py`](deploy/engine/strategy_mixins.py) 将硬熔断、波动率缩仓与配置参数抽离至纯标准库 [`risk_engine.py`](deploy/engine/risk_engine.py) 与配置清单 [`strategy_params.json`](deploy/engine/strategy_params.json)（经 [`schema.py`](deploy/ops/lib/schema.py) Fail-Closed 校验，支持 `research/` 回测与实盘同构）；另在 `variants/` 提供均值回归（[`VariantMeanReversion.py`](deploy/engine/variants/VariantMeanReversion.py)）与横截面动量（[`VariantXsecMomentum.py`](deploy/engine/variants/VariantXsecMomentum.py)）低相关 Alpha 族及组合评估流水线 [`portfolio_alpha.py`](research/portfolio_alpha.py)。
+- **确定性运维闭环**：`deploy/ops/` 按 `risk`/`farm`/`bus`/`reporting`/`sync` 领域模块化组织并提供 `python -m ops <command>` 统一入口；`systemd` 单机单元与独立网关进程已收编瘦身（权威清单见 [`SCHEDULING.md`](deploy/SCHEDULING.md)），串联每 5 分钟脉搏守卫（`ft-pulse.timer`）、每小时同步（`cycle.sh`）、每日链（`daily_chain.sh`）与加密备份（`backup_chain.sh`）。
+- **零依赖单进程 WebUI 看板**：纯 Python 标准库单进程直出（前端 `webui/assets/*.js` 配 JSDoc + `tsc --noEmit` 静态防线），默认 `127.0.0.1:8765` 供 Cloudflare Access / Tailscale 零信任接入（若配置 `AUTH_USER`/`AUTH_PASS` 则原位启用单进程 Basic Auth + 429 限流，已收编淘汰独立 `auth_gate` 网关进程），开箱支持 **Mock 确定性仿真** 与 **Live 实盘直连**双模。
+- **不限框架的 AI 旁路**：[`SOUL.md`](deploy/hermes/SOUL.md) 精简为 ~3.6 KB 红线与路由索引（详细手册按需加载 `references/`），沙箱内**零交易所密钥、无宿主 Shell**，主机动作通过标准本地 MCP Server [`opbus_mcp.py`](deploy/ops/opbus_mcp.py)（强类型 Schema + `stdio`/`unix`/回环通道，兼容 `opbus.py`）映射 `opverbs` 固定 argv 动词，策略变体必须通过 AST 静态安检。
 - **声明式防漂移部署**：以 [`manifest.json`](deploy/manifest.json) 为单一真源，配合 [`apply_manifest.py`](deploy/tools/apply_manifest.py) 原子落盘、[`arch_audit.py`](deploy/tools/arch_audit.py) 架构门禁与 [`pyproject.toml`](pyproject.toml) / [`uv.lock`](uv.lock) 锁定环境。
 
 ---
@@ -43,11 +43,11 @@
   <img src="assets/architecture_overview.svg" alt="ASTROLABE 系统架构与纵深隔离拓扑" width="100%" />
 </div>
 
-### 1. 多机水平扩展（1 / 2 / 3 节点，共 219 项声明）
+### 1. 多机水平扩展（1 / 2 / 3 节点，共 224 项声明）
 
 | 部署规模 | 节点清单 | 适用场景 |
 |---|---|---|
-| **1 台主机（推荐起步）** | `--node primary`（188 项） | 完整交易引擎、行情采集、运维风控链、WebUI 看板与 AI `opbus` 单机闭环 |
+| **1 台主机（推荐起步）** | `--node primary`（193 项） | 完整交易引擎、行情采集、运维风控链、单进程 WebUI 看板与 AI MCP (`opbus_mcp`) 单机闭环 |
 | **2 台主机（异地容灾）** | `primary` + `--node backup`（17 项） | 在单机之上增加每 6h 异地备份存档与双向对称看门狗，防止主力机失联静默 |
 | **3 台主机（算力解耦）** | `primary` + `backup` + `--node worker`（14 项） | 增加独立 SQLite 复算对账（防单机盲区）、按需唤醒异步回测农场与本地情报流水线 |
 
@@ -55,7 +55,7 @@
 
 | 隔离边界 | 实现机制 |
 |---|---|
-| **公网暴露面** | `server.py` 仅监听 `127.0.0.1:8765`，前置 `auth_gate.py`（`127.0.0.1:8766`，Basic Auth + 429 限流） |
+| **公网暴露面** | 单进程 `server.py` 仅监听 `127.0.0.1:8765`；直连 Cloudflare Access / Tailscale 零信任（配置 `AUTH_USER`/`AUTH_PASS` 时原位启用 Basic Auth + 429 限流） |
 | **凭证与资源** | 引擎容器 `mem_limit: 1g`，`.env` 设 `600` 且永不进入备份包；AI 沙箱无密钥挂载 |
 | **多机最小授权** | `serve_backup.py` 经受限 SSH `command=` 强制入口 + 路径与 SHA-256 校验 |
 
@@ -67,10 +67,10 @@ flowchart TB
     OKX(["OKX 公开行情"]) --> MKT["Market Collector (4H)"]
     MKT -->|"Feather 同步"| ENG["Freqtrade Engine (dry-run · v4.9)"]
     ENG <-->|"REST / 启停 / 熔断"| OPS["确定性运维与风控链 (systemd)"]
-    OPS -->|"只读快照 / SQLite"| WEB["WebUI (:8765 / :8766)"]
+    OPS -->|"只读快照 / SQLite"| WEB["WebUI 单进程 (:8765)"]
     WEB --> USER(["浏览器终端"])
     OPS -->|"告警分级收敛"| TG(["Telegram 通知面"])
-    OPS <-->|"受控执行"| OPBUS["opbus + opverbs (37 动词)"]
+    OPS <-->|"受控执行"| OPBUS["opbus_mcp + opverbs (33 MCP Tools)"]
     OPBUS <-->|"固定 argv · 无密钥"| AI["AI Agent 沙箱 + AST 闸门"]
     OPS -.->|"异地备份 / 对称看门狗"| BK["Backup 备机 (--node backup)"]
     BK -.->|"按需唤醒"| WK["Worker 算力节点 (--node worker)"]
@@ -104,7 +104,7 @@ webui\start.bat
 mkdir -p deploy/engine/user_data/strategies
 cp deploy/engine/.env.example deploy/engine/.env
 cp deploy/engine/config.template.json deploy/engine/user_data/config.json
-cp deploy/engine/EmaBreakout*.py deploy/engine/strategy_mixins.py deploy/engine/user_data/strategies/
+cp deploy/engine/EmaBreakout*.py deploy/engine/strategy_mixins.py deploy/engine/risk_engine.py deploy/engine/strategy_params.json deploy/engine/user_data/strategies/
 chmod 600 deploy/engine/.env
 
 # 2) 预览并原子落盘 primary 清单（本地演练可加 --root /tmp/stage --skip-chown）
@@ -117,7 +117,7 @@ python3 /srv/ft-dryrun/ops/selfcheck.py
 
 # 4) 启用单机核心定时运维与风控守护（unit 文件已由第 2 步 apply_manifest --node primary 落盘；单机无需启用 primary-watch-backup.timer）
 systemctl daemon-reload
-systemctl enable --now ft-pulse.timer ft-cycle.timer ft-daily.timer ft-backup.timer ft-tests.timer ft-agent.service ft-kill.path ft-opbus.path
+systemctl enable --now ft-pulse.timer ft-cycle.timer ft-daily.timer ft-backup.timer ft-tests.timer ft-agent.service ft-kill.path ft-opbus-mcp.service astrolabe-webui.service
 ```
 
 <details>

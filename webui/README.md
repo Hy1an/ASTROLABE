@@ -40,7 +40,8 @@ webui/
   ├── server.py       # 双模后端服务（实盘直连 / 确定性量化回测仿真，纯标准库）
   ├── index.html      # 现代暗黑量化金融终端单页应用（Chart.js / 日历热力图 / 止损标尺）
   ├── start.bat       # Windows 智能自适应环境启动脚本
-  ├── deploy/         # auth_gate.py 网关与 vendor 本地化构建辅助脚本（systemd 单元统一收敛在 deploy/units/）
+  ├── astrolabe/      # 后端核心包（含内建单进程鉴权 auth.py / 指标 / 信号 / 静态路由）
+  ├── deploy/         # vendor 本地化与图标子集化辅助脚本（systemd 单元统一收敛在 deploy/units/）
   └── README.md       # 本说明文档（WebUI 唯一说明文档）
 ```
 
@@ -127,18 +128,17 @@ webui/
 
 | 组件 | 路径 | 监听 | 运行身份 |
 |---|---|---|---|
-| 看板后端（纯标准库） | /srv/webui/server.py | 127.0.0.1:8765 | audit-replica |
+| 看板后端（纯标准库单进程） | /srv/webui/server.py | 127.0.0.1:8765 | astrolabe-webui |
 | 前端单页 | /srv/webui/index.html | - | - |
 | 本地静态资源（图表引擎/字体） | /srv/webui/vendor/ | 由 server.py 提供 /vendor/* | - |
 | 外部化前端资源（app.css + 6 个 JS） | /srv/webui/assets/ | 由 server.py 提供 /assets/* | - |
-| Basic Auth 网关 | /srv/webui/auth_gate.py | 127.0.0.1:8766 → 8765 | DynamicUser |
+| 内建可选认证与限流 | /srv/webui/astrolabe/auth.py | 单进程内建（默认零认证，设 AUTH_USER/AUTH_PASS 开启 Basic Auth） | - |
 | 服务单元 | /etc/systemd/system/astrolabe-webui.service | - | - |
-| 服务单元 | /etc/systemd/system/astrolabe-webui-gate.service | - | - |
-| 凭据 | /etc/astrolabe-webui.env（600 root） | - | - |
+| 可选凭据 | /etc/astrolabe-webui.env（600 root） | - | - |
 
-公网入口：cloudflared 隧道 your-tunnel 新增 ingress
-`webui.example.com -> http://127.0.0.1:8766`
-（原配置备份：/etc/cloudflared/config.yml.bak-astrolabe）
+公网入口：cloudflared 隧道（推荐结合 Cloudflare Access 零信任，或启用 `/etc/astrolabe-webui.env` 内建 Basic Auth）直接反代：
+`webui.example.com -> http://127.0.0.1:8765`
+（不再需要独立 `auth_gate.py` 与 `:8766` 双跳代理）
 
 #### 数据来源（全部只读）
 
@@ -155,7 +155,7 @@ https://webui.example.com/ —— HTTP Basic Auth
 
 - 账号密码：`/etc/astrolabe-webui.env`（只有 root 可读，不要在聊天里贴内容）
 - 查看：`cat /etc/astrolabe-webui.env`
-- 改密码：改 AUTH_PASS 后 `systemctl restart astrolabe-webui-gate`
+- 改密码：改 `AUTH_PASS` 后 `systemctl restart astrolabe-webui`（若已采用 Cloudflare Access / Tailscale 零信任，可直接留空 `/etc/astrolabe-webui.env` 零认证直连）
 
 ### 前端资源本地化（2026-11-15）
 
@@ -184,9 +184,8 @@ server.py 新增 `/vendor/*` 静态路由（白名单扩展名 + 路径穿越拦
 ### 日常运维
 
 ```bash
-systemctl status astrolabe-webui astrolabe-webui-gate
+systemctl status astrolabe-webui
 journalctl -u astrolabe-webui -f
-journalctl -u astrolabe-webui-gate -f
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8765/api/healthz   # 200
 ```
 
@@ -289,7 +288,7 @@ ssh primary 'python3 /tmp/fetch_vendor.py'   # 先 scp deploy/fetch_vendor.py �
 ### 回滚
 
 ```bash
-systemctl disable --now astrolabe-webui astrolabe-webui-gate
+systemctl disable --now astrolabe-webui
 cp -a /etc/cloudflared/config.yml.bak-astrolabe /etc/cloudflared/config.yml
 systemctl restart cloudflared
 # DNS 记录 webui.example.com 需在 Cloudflare 面板删除
@@ -361,17 +360,17 @@ systemctl restart cloudflared
 - 公网入口：https://webui.example.com/ —— HTTP Basic Auth。
 - 账号密码：`/etc/astrolabe-webui.env`（只有 root 可读，不要在聊天里贴内容）。
 - 查看：`cat /etc/astrolabe-webui.env`。
-- 改密码：改 `AUTH_PASS` 后 `systemctl restart astrolabe-webui-gate`。
-- 凭据文件：`/etc/astrolabe-webui.env`（600 root）。
-- Basic Auth 网关：`/srv/webui/auth_gate.py`，监听 `127.0.0.1:8766 → 8765`，运行身份 DynamicUser。
-- systemd 加固：两个单元都开了 `ProtectSystem=strict / ProtectHome / PrivateTmp / NoNewPrivileges`，
+- 改密码：改 `AUTH_PASS` 后 `systemctl restart astrolabe-webui`（或使用 Cloudflare Access / Tailscale）。
+- 凭据文件（可选）：`/etc/astrolabe-webui.env`（600 root）。
+- 单进程可选认证：`/srv/webui/astrolabe/auth.py` 收编在 `server.py`（`127.0.0.1:8765`），零双跳代理进程。
+- systemd 加固：`astrolabe-webui.service` 开启 `ProtectSystem=strict / ProtectHome / PrivateTmp / NoNewPrivileges`，
   看板进程以 `audit-replica` 身份读取 `/srv/ft-dryrun`（该目录 700，属主 `audit-replica`）。
 - 看板对 Freqtrade 只读，不下单、不改参数。
 
 ### 回滚步骤
 
 ```bash
-systemctl disable --now astrolabe-webui astrolabe-webui-gate
+systemctl disable --now astrolabe-webui
 cp -a /etc/cloudflared/config.yml.bak-astrolabe /etc/cloudflared/config.yml
 systemctl restart cloudflared
 # DNS 记录 webui.example.com 需在 Cloudflare 面板删除
@@ -385,7 +384,7 @@ systemctl restart cloudflared
 ## 相关链接
 - 看板全景预览图：[astrolabe_dashboard.png](astrolabe_dashboard.png)
 - 公网访问入口：https://webui.example.com/ （HTTP Basic Auth）
-- cloudflared 隧道路由：`webui.example.com -> http://127.0.0.1:8766`（隧道 your-tunnel）
+- cloudflared 隧道路由：`webui.example.com -> http://127.0.0.1:8765`（隧道 your-tunnel）
 - cloudflared 原配置备份：`/etc/cloudflared/config.yml.bak-astrolabe`
 - 图标名列表：`webui/deploy/icons.txt`；提取脚本：`webui/deploy/extract_icons.py`
 - 静态资源抓取脚本：`webui/deploy/fetch_vendor.py`

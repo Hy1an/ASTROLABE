@@ -40,7 +40,7 @@ except ImportError:  # Windows 单测环境降级
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import change  # noqa: E402  复用 change.py 的常量读取/审计/CLI
-from lib import policy  # noqa: E402  阈值单一真源（policy/autonomy.json）
+from lib import policy, schema  # noqa: E402  阈值单一真源与统一 Schema 校验
 
 ROOT = "/srv/ft-dryrun"
 REPORTS = ROOT + "/reports"
@@ -84,8 +84,9 @@ def validate_candidate(cand, ev, ledger, now_ts=None, current=None):
     if forbidden:
         return False, "forbidden_params:%s（实盘开关/资金/白名单/策略永不由自动通道改）" % ",".join(forbidden)
 
-    if not isinstance(ev, dict):
-        return False, "证据内容不是 JSON 对象"
+    ev_ok, ev_probs = schema.validate_evidence_doc(ev)
+    if not ev_ok:
+        return False, "；".join(ev_probs)
     kind = ev.get("kind")
     kinds = tuple(SUPPORTED_EVIDENCE_KINDS if lim.get("evidence_kinds") is None else lim["evidence_kinds"])
     if kind not in kinds:
@@ -99,26 +100,13 @@ def validate_candidate(cand, ev, ledger, now_ts=None, current=None):
     min_dsr = float(raw_min_dsr)
     if not math.isfinite(min_dsr) or not (0.0 <= min_dsr <= 1.0):
         return False, "min_dsr_prob_invalid:%s" % min_dsr
-    raw_dsr = ev.get("dsr")
-    if raw_dsr is None or isinstance(raw_dsr, bool):
-        return False, "dsr_missing"
-    try:
-        dsr_val = float(raw_dsr)
-    except (TypeError, ValueError):
-        return False, "dsr_not_numeric:%r" % raw_dsr
-    if not math.isfinite(dsr_val) or not (0.0 <= dsr_val <= 1.0):
-        return False, "dsr_out_of_prob_range:%s（DSR 必须为 [0,1] 有限概率）" % dsr_val
+    dsr_val = float(ev["dsr"])
     if dsr_val < min_dsr:
         return False, "dsr_below_min:%s<%s" % (dsr_val, min_dsr)
-    if (ev.get("sr_obs") is not None) != (ev.get("sr_0") is not None):
-        return False, "sr_fields_incomplete"
     if ev.get("sr_obs") is not None and ev.get("sr_0") is not None:
-        try:
-            sr_obs = float(ev["sr_obs"])
-            sr_0 = float(ev["sr_0"])
-        except (TypeError, ValueError):
-            return False, "sr_fields_not_numeric"
-        if not (math.isfinite(sr_obs) and math.isfinite(sr_0)) or sr_obs <= sr_0:
+        sr_obs = float(ev["sr_obs"])
+        sr_0 = float(ev["sr_0"])
+        if sr_obs <= sr_0:
             return False, "sr_obs_not_above_sr0:%s<=%s" % (ev.get("sr_obs"), ev.get("sr_0"))
     if ev.get("wfv_pass") is False:
         return False, "wfv_failed"
@@ -132,11 +120,7 @@ def validate_candidate(cand, ev, ledger, now_ts=None, current=None):
     if not bounds_ok:
         return False, "bounds_rejected:%s" % "；".join(bounds_problems)
 
-    gen = ev.get("generated_at") or ""
-    try:
-        ev_ts = _parse_iso_ts(gen)
-    except Exception:
-        return False, "证据 generated_at 无法解析：%r" % gen
+    ev_ts = schema.parse_iso_timestamp(ev.get("generated_at"))
     ref_now = time.time() if now_ts is None else float(now_ts)
     age = ref_now - ev_ts
     if age < -300:
@@ -280,7 +264,11 @@ def _guarded(root_path=None):
     try:
         with open(freeze_p, "r", encoding="utf-8") as ff:
             fz_cfg = json.load(ff)
-        if not isinstance(fz_cfg, dict) or fz_cfg.get("dry_run") is not True:
+        fz_ok, fz_probs = schema.validate_freeze_doc(fz_cfg, require_pairs=False)
+        if not fz_ok:
+            return fail(1, "freeze.json Schema 校验失败：%s" % "；".join(fz_probs), notify=True,
+                        candidate_path=cand_p, applied_dir=applied_dir)
+        if fz_cfg.get("dry_run") is not True:
             return fail(1, "freeze.json dry_run 非 true，拒绝自动应用", notify=True,
                         candidate_path=cand_p, applied_dir=applied_dir)
     except Exception as exc:  # noqa: BLE001
