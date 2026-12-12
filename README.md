@@ -46,38 +46,91 @@
 
 ## 系统架构与部署拓扑
 
-系统采用 **「四层逻辑解耦 + 单机优先部署 + 可选多机扩展」** 设计：
+系统遵循 **「交易内核与 AI 彻底隔离 · 单机即可闭环 · 多机按需横向解耦」** 的纵深防御架构：
 
 ```mermaid
-flowchart TB
-    subgraph Single["单机核心（Primary 主节点 · 单台 Linux 主机即可独立闭环）"]
-        ENG["1. 交易内核层<br/>Freqtrade dry-run (127.0.0.1:8899)<br/>冻结策略 v4.9 · 25对现货 · 4槽"]
-        OPS["2. 确定性运维与风控链<br/>cycle (12步) · daily (15步) · backup<br/>ft_agent 5m巡检 · KILL 秒级熔断"]
-        WEB["3a. 只读监控看板 (WebUI)<br/>server.py (:8765) · auth_gate (:8766)<br/>Live / Mock 双模 · Zero-CDN"]
-        AI["3b. AI 旁路运维层 (可选)<br/>Hermes 沙箱 (无密钥 / 只读挂载)<br/>opbus + opverbs (37动词: 15读 / 18写 / 4禁)"]
-        ENG <--> OPS
-        OPS --> WEB
-        OPS <--> AI
+flowchart LR
+    classDef core fill:#0f172a,stroke:#38bdf8,stroke-width:2px,color:#f8fafc
+    classDef ops fill:#064e3b,stroke:#34d399,stroke-width:2px,color:#ecfdf5
+    classDef web fill:#1e1b4b,stroke:#818cf8,stroke-width:2px,color:#eef2ff
+    classDef ai fill:#3b0764,stroke:#c084fc,stroke-width:2px,color:#faf5ff
+    classDef ext fill:#1f2937,stroke:#94a3b8,stroke-width:1.5px,color:#f1f5f9
+    classDef opt fill:#27272a,stroke:#fbbf24,stroke-width:1.5px,stroke-dasharray:5 5,color:#fef3c7
+
+    OKX(["OKX 公开行情<br/>4H K线 / 盘口数据"]):::ext
+
+    subgraph Single["Primary 主节点 · 单台 Linux 主机即可独立闭环（179 条清单）"]
+        direction TB
+        subgraph L1["① 交易内核与数据层"]
+            direction LR
+            MKT["Market Collector<br/>4H 增量采集 · 数据审计"]:::core
+            ENG["Freqtrade Engine (dry-run)<br/>127.0.0.1:8899 · 策略 v4.9<br/>25 对现货 · 4 槽 · vol_target"]:::core
+            MKT -->|"Feather 同步"| ENG
+        end
+        subgraph L2["② 确定性运维与风控链 (systemd)"]
+            direction LR
+            OPS["周期调度链<br/>cycle (12步) · daily (15步)<br/>backup (6h) · 12 项 selfcheck"]:::ops
+            GUARD["常驻风控守卫<br/>ft_agent 5m 巡检<br/>KILL 秒级熔断 · 分级告警"]:::ops
+            OPS <--> GUARD
+        end
+        subgraph L3["③ 只读交互与受控 AI 旁路"]
+            direction LR
+            WEB["WebUI 只读看板<br/>server.py (:8765)<br/>auth_gate (:8766) · Zero-CDN"]:::web
+            OPBUS["opbus + opverbs (37 动词)<br/>15 READ · 18 WRITE · 4 L1 永拒"]:::ai
+            AI["Hermes 沙箱 (magpie)<br/>无交易密钥 · 只读挂载<br/>AST 策略闸门"]:::ai
+            AI <-->|"固定 argv · 限流留痕"| OPBUS
+        end
+        ENG <-->|"REST 只读 / 启停"| OPS
+        OPS -->|"reports / sqlite (ro)"| WEB
+        OPS <-->|"受控执行 / 状态回传"| OPBUS
     end
 
-    subgraph Optional["可选多机扩展（异地容灾与重算力解耦）"]
-        BACKUP["备份与看门狗节点 (Backup)<br/>接收 6h 异地备份 · 双向对称看门狗 · 夜间唤醒"]
-        WK["间歇算力节点 (Worker)<br/>REP-1 独立对账 · REP-2 回测农场 · S1~S4 情报"]
-        OPS -. "配置 OFFSITE_DEST 后启用" .-> BACKUP
-        BACKUP -. "按需 / 夜间唤醒" .-> WK
-        WK -. "受限 SSH 只读拉取 / 回传" .-> OPS
+    subgraph Surfaces["外部访问与通知"]
+        direction TB
+        USER(["浏览器终端<br/>HTTPS + Basic Auth"]):::ext
+        TG(["Telegram Bot<br/>Critical 即时 · 晨报/周报"]):::ext
     end
+
+    subgraph Optional["可选多机扩展 · 配置环境变量即启用"]
+        direction TB
+        BK["Backup 备机 (--node backup · 17 项)<br/>6h 异地归档 · 双向对称看门狗<br/>夜间唤醒调度"]:::opt
+        WK["Worker 算力机 (--node worker · 14 项)<br/>REP-1 独立 SQLite 对账<br/>REP-2 回测农场 · S1~S4 情报"]:::opt
+        BK -.->|"按需 / 夜间唤醒"| WK
+    end
+
+    OKX -->|"HTTPS 只读"| MKT
+    WEB -->|"127.0.0.1:8766"| USER
+    GUARD -->|"告警分级收敛"| TG
+    AI -.->|"晨报 / 周报"| TG
+    OPS -.->|"OFFSITE_DEST 异地备份 / 对称探测"| BK
+    BK -.->|"主机失联 / 摘要异常直连告警"| TG
+    WK -.->|"受限 SSH 只读拉取 & 回传"| OPS
+
+    style Single fill:transparent,stroke:#38bdf8,stroke-width:1.5px,stroke-dasharray:4 4
+    style Optional fill:transparent,stroke:#fbbf24,stroke-width:1.5px,stroke-dasharray:4 4
+    style L1 fill:transparent,stroke:#334155,stroke-width:1px
+    style L2 fill:transparent,stroke:#334155,stroke-width:1px
+    style L3 fill:transparent,stroke:#334155,stroke-width:1px
 ```
+
+### 纵深隔离设计
+
+| 隔离边界 | 实现机制 | 防护目标 |
+|---|---|---|
+| **公网暴露面** | `server.py` 仅监听 `127.0.0.1:8765`，前置 `auth_gate.py`（`127.0.0.1:8766`，429 限流 + Basic Auth） | 杜绝引擎 REST 与后台面板直接暴露公网 |
+| **凭证与密钥** | 容器 `mem_limit: 1g`、`.env` 权限 `600` 且**永不入备份包**；AI 沙箱零密钥挂载 | 即使备份泄露或沙箱越权，均无法触达交易所账户 |
+| **AI 动作半径** | 仅开放只读快照 + `farm/staging` 写入；所有主机动作收敛为 `opverbs` 37 个固定 argv 动词 | 彻底阻断 Shell 注入与 LLM 直接下单/改参数风险 |
+| **多机最小授权** | `serve_backup.py` 经 `authorized_keys` `command=` 强制入口 + 路径/大小/SHA-256 校验 | 算力节点仅可受限拉取备份与回传回测/对账结果 |
 
 ### 部署规模对比
 
-默认通过环境变量 `FT_SINGLE_NODE=1`（见 [`common.py`](deploy/ops/lib/common.py)）启用**单机优先模式**：跳过缺失跨机对账副本与 `primary-watch-backup.timer` 告警，不依赖外围节点即可跑通核心交易、风控与看板链路。
+默认通过环境变量 `FT_SINGLE_NODE=1`（见 [`common.py`](deploy/ops/lib/common.py)）启用**单机优先模式**：自动跳过跨机对账副本与 `primary-watch-backup.timer` 告警，不依赖外围节点即可跑通核心交易、风控与看板闭环。
 
-| 运行规模 | 节点清单 | 核心能力 | 取舍与说明 |
+| 运行规模 | 节点清单 | 核心能力 | 适用场景与边界 |
 |---|---|---|---|
-| **1 台机器（推荐起步）** | `--node primary`（179 条） | 完整交易引擎、行情采集、`cycle`/`daily`/`backup` 链、12 项 `selfcheck`、WebUI 看板、Hermes + `opbus`（含 `bt.run` 即时回测） | 无异地备份与跨机看门狗；无异步回测农场队列与本地 LLM 情报（晨报自动跳过情报段） |
-| **2 台机器（异地容灾）** | `primary` + `--node backup`（17 条） | 在单机基础上补齐**每 6h 异地备份**与**双向对称看门狗**，防止主力机失联静默 | 仍不开间歇算力节点；如需独立对账，可将轻量的 `audit_replica.py` 迁移至备机运行 |
-| **3 台机器（完整归档态）** | `primary` + `backup` + `--node worker`（14 条） | 完整复现归档架构：独立 SQLite 复算（防单机盲区）、按需开机的异步回测农场、本地 LLM 情报 S1~S4 | 需维护三机受限 SSH 密钥、备机 [`nightly.sh`](deploy/backup/nightly.sh) 调度及算力机启停策略 |
+| **1 台主机（推荐起步）** | `--node primary`（179 项） | 完整交易引擎、行情采集、`cycle`/`daily`/`backup` 链、12 项 `selfcheck`、WebUI 看板、Hermes + `opbus`（含 `bt.run` 即时回测） | 零额外服务器成本，即装即跑；不含异地备份、跨机看门狗与异步回测农场 |
+| **2 台主机（异地容灾）** | `primary` + `--node backup`（17 项） | 在单机闭环之上补齐**每 6h 异地备份**与**双向对称看门狗**，避免主力机失联静默 | 适合长期无人值守模拟/观察；如需独立对账，可将 `audit_replica.py` 迁移至备机 |
+| **3 台主机（完整解耦）** | `primary` + `backup` + `--node worker`（14 项） | 完整复现三机解耦：独立 SQLite 复算（防单机盲区）、按需唤醒异步回测农场、本地 LLM 情报 S1~S4 | 需维护三机受限 SSH 密钥、备机 [`nightly.sh`](deploy/backup/nightly.sh) 与算力节点按需唤醒配置 |
 
 ---
 
