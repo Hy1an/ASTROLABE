@@ -5,7 +5,7 @@
 
 面向自主投资系统的高性能全景监控看板，支持生产直连与确定性仿真双模运行，全景呈现账户资产水位、每日交易量与盈亏、日历热力图、在持仓位止损距离、AI 决策链路与风控熔断指标。
 
-![ASTROLABE 看板全景预览](screenshot_overview_full.png)
+![ASTROLABE 看板全景预览](preview_overview.png)
 
 ---
 
@@ -383,7 +383,7 @@ systemctl restart cloudflared
 ---
 
 ## 相关链接
-- 看板全景预览图：[screenshot_overview_full.png](screenshot_overview_full.png)
+- 看板全景预览图：[preview_overview.png](preview_overview.png)
 - 公网访问入口：https://webui.example.com/ （HTTP Basic Auth）
 - cloudflared 隧道路由：`webui.example.com -> http://127.0.0.1:8766`（隧道 your-tunnel）
 - cloudflared 原配置备份：`/etc/cloudflared/config.yml.bak-astrolabe`

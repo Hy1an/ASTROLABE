@@ -153,7 +153,7 @@ webui\start.bat
 启动后访问 `http://127.0.0.1:8765/` 即可查看总览、权益曲线、持仓止损标尺、月度盈亏日历（支持下钻当日订单）、标的排行与风控状态。
 
 <div align="center">
-  <img src="webui/screenshot_overview_full.png" alt="ASTROLABE WebUI 看板预览" width="900" />
+  <img src="webui/preview_overview.png" alt="ASTROLABE WebUI 看板预览" width="900" />
 </div>
 
 > [!TIP]
