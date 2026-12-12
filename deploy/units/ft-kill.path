@@ -1,0 +1,8 @@
+[Unit]
+Description=ASTROLABE KILL 哨兵（/srv/ft-dryrun/KILL 出现即触发紧急刹车）
+
+[Path]
+PathExists=/srv/ft-dryrun/KILL
+
+[Install]
+WantedBy=multi-user.target

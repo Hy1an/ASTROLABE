@@ -1,0 +1,10 @@
+[Unit]
+Description=Worker nightly routine timer (replaces worker-audit 21:20 + worker-farm 22:10)
+
+[Timer]
+OnCalendar=*-*-* 21:20:00
+Persistent=true
+Unit=worker-nightly.service
+
+[Install]
+WantedBy=timers.target

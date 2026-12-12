@@ -1,0 +1,1553 @@
+{
+  "version": 1,
+  "nodes": {
+    "primary": {
+      "transport": "ssh",
+      "host": "primary",
+      "post_apply_cmd": "/usr/bin/python3 /srv/ft-dryrun/ops/manifest_check.py --write"
+    },
+    "backup": {
+      "transport": "ssh",
+      "host": "backup"
+    },
+    "worker": {
+      "transport": "worker_via_backup",
+      "host": "backup",
+      "exec_once": "/root/worker-run/exec_once.py"
+    }
+  },
+  "entries": [
+    {
+      "src": "deploy/ops/alert.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/alert.py",
+      "mode": "0644",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "deploy/ops/autoapply.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/autoapply.py",
+      "mode": "0644",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "deploy/ops/autonomy_candidate.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/autonomy_candidate.py",
+      "mode": "0755",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "deploy/ops/autonomy_readiness.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/autonomy_readiness.py",
+      "mode": "0755",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "deploy/ops/calib_blend.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/calib_blend.py",
+      "mode": "0644",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "deploy/ops/change.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/change.py",
+      "mode": "0644",
+      "owner": "audit-replica:audit-replica"
+    },
+    {
+      "src": "deploy/ops/daily_review.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/daily_review.py",
+      "mode": "0644",
+      "owner": "audit-replica:audit-replica"
+    },
+    {
+      "src": "deploy/ops/data_sync.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/data_sync.py",
+      "mode": "0644",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "deploy/ops/digest.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/digest.py",
+      "mode": "0644",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "deploy/ops/disk_guard.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/disk_guard.py",
+      "mode": "0755",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/ops/drift_scan.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/drift_scan.py",
+      "mode": "0755",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "deploy/ops/dsr.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/dsr.py",
+      "mode": "0644",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "deploy/ops/equity_dd.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/equity_dd.py",
+      "mode": "0644",
+      "owner": "audit-replica:audit-replica"
+    },
+    {
+      "src": "deploy/ops/evidence_gate.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/evidence_gate.py",
+      "mode": "0755",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "deploy/ops/farm_collect.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/farm_collect.py",
+      "mode": "0644",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "deploy/ops/farm_gap.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/farm_gap.py",
+      "mode": "0644",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "deploy/ops/farm_propose.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/farm_propose.py",
+      "mode": "0755",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "deploy/ops/farm_worker.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/farm_worker.py",
+      "mode": "0644",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "deploy/ops/host_snapshot.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/host_snapshot.py",
+      "mode": "0755",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/ops/manifest_check.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/manifest_check.py",
+      "mode": "0755",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "deploy/ops/p5_watch.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/p5_watch.py",
+      "mode": "0644",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "deploy/ops/quant_context.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/quant_context.py",
+      "mode": "0755",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/ops/refresh_evidence.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/refresh_evidence.py",
+      "mode": "0755",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "deploy/ops/replica_guard.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/replica_guard.py",
+      "mode": "0755",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "deploy/ops/selfcheck.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/selfcheck.py",
+      "mode": "0644",
+      "owner": "audit-replica:audit-replica",
+      "canonical": true
+    },
+    {
+      "src": "deploy/ops/signal_ledger.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/signal_ledger.py",
+      "mode": "0755",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "deploy/ops/trade_review.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/trade_review.py",
+      "mode": "0644",
+      "owner": "audit-replica:audit-replica",
+      "canonical": true
+    },
+    {
+      "src": "deploy/ops/alert.sh",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/alert.sh",
+      "mode": "0755",
+      "owner": "audit-replica:audit-replica"
+    },
+    {
+      "src": "deploy/ops/backup_chain.sh",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/backup_chain.sh",
+      "mode": "0755",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "deploy/ops/ctl.sh",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/ctl.sh",
+      "mode": "0755",
+      "owner": "audit-replica:audit-replica"
+    },
+    {
+      "src": "deploy/ops/cycle.sh",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/cycle.sh",
+      "mode": "0755",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "deploy/ops/daily_chain.sh",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/daily_chain.sh",
+      "mode": "0755",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "deploy/ops/halt_reset.sh",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/halt_reset.sh",
+      "mode": "0755",
+      "owner": "audit-replica:audit-replica"
+    },
+    {
+      "src": "deploy/ops/heartbeat.sh",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/heartbeat.sh",
+      "mode": "0755",
+      "owner": "audit-replica:audit-replica"
+    },
+    {
+      "src": "deploy/ops/warp_watchdog.sh",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/warp_watchdog.sh",
+      "mode": "0755",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/ops/brief_guard.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/brief_guard.py",
+      "mode": "0755",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/ops/brief_pack.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/brief_pack.py",
+      "mode": "0755",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/ops/unit_fail.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/unit_fail.py",
+      "mode": "0755",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/ops/ft_agent.py",
+      "node": "primary",
+      "dest": "/srv/ft-agent/agent.py",
+      "mode": "0750",
+      "owner": "audit-replica:ft-ro",
+      "canonical": true
+    },
+    {
+      "src": "deploy/tests/test_ft_agent_rules.py",
+      "node": "primary",
+      "dest": "/srv/ft-agent/tests/test_rules.py",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/tests/_paths.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/tests/_paths.py",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/tests/run_tests.sh",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/tests/run_tests.sh",
+      "mode": "0755",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/tests/test_alert.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/tests/test_alert.py",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/tests/test_autonomy_policy.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/tests/test_autonomy_policy.py",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/tests/test_autoapply_and_propose.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/tests/test_autoapply_and_propose.py",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/tests/test_breadth_gate.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/tests/test_breadth_gate.py",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/tests/test_daily_review.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/tests/test_daily_review.py",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/tests/test_drift_scan.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/tests/test_drift_scan.py",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/tests/test_ft_agent_rules.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/tests/test_ft_agent_rules.py",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/tests/test_slot_permutation_and_sync.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/tests/test_slot_permutation_and_sync.py",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/tests/test_webui_health.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/tests/test_webui_health.py",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/tests/test_trade_review.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/tests/test_trade_review.py",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/market/collector.py",
+      "node": "primary",
+      "dest": "/srv/okx-market/collector.py",
+      "mode": "0750",
+      "owner": "okxdata:okxdata",
+      "canonical": true
+    },
+    {
+      "src": "deploy/runtime/backup_ft.py",
+      "node": "primary",
+      "dest": "/srv/research/backup_ft.py",
+      "mode": "0750",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "deploy/runtime/data_audit.py",
+      "node": "primary",
+      "dest": "/srv/research/data_audit.py",
+      "mode": "0600",
+      "owner": "audit-replica:audit-replica"
+    },
+    {
+      "src": "deploy/runtime/p5_status.py",
+      "node": "primary",
+      "dest": "/srv/research/p5_status.py",
+      "mode": "0600",
+      "owner": "audit-replica:audit-replica"
+    },
+    {
+      "src": "deploy/runtime/push_offsite.sh",
+      "node": "primary",
+      "dest": "/srv/research/push_offsite.sh",
+      "mode": "0755",
+      "owner": "root:root"
+    },
+    {
+      "src": "webui/server.py",
+      "node": "primary",
+      "dest": "/srv/webui/server.py",
+      "mode": "0644",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "webui/astrolabe/__init__.py",
+      "node": "primary",
+      "dest": "/srv/webui/astrolabe/__init__.py",
+      "mode": "0644",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "webui/astrolabe/paths.py",
+      "node": "primary",
+      "dest": "/srv/webui/astrolabe/paths.py",
+      "mode": "0644",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "webui/astrolabe/config.py",
+      "node": "primary",
+      "dest": "/srv/webui/astrolabe/config.py",
+      "mode": "0644",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "webui/astrolabe/request.py",
+      "node": "primary",
+      "dest": "/srv/webui/astrolabe/request.py",
+      "mode": "0644",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "webui/astrolabe/loaders.py",
+      "node": "primary",
+      "dest": "/srv/webui/astrolabe/loaders.py",
+      "mode": "0644",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "webui/astrolabe/mock.py",
+      "node": "primary",
+      "dest": "/srv/webui/astrolabe/mock.py",
+      "mode": "0644",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "webui/astrolabe/signals.py",
+      "node": "primary",
+      "dest": "/srv/webui/astrolabe/signals.py",
+      "mode": "0644",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "webui/astrolabe/metrics.py",
+      "node": "primary",
+      "dest": "/srv/webui/astrolabe/metrics.py",
+      "mode": "0644",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "webui/astrolabe/feeds.py",
+      "node": "primary",
+      "dest": "/srv/webui/astrolabe/feeds.py",
+      "mode": "0644",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "webui/astrolabe/pages.py",
+      "node": "primary",
+      "dest": "/srv/webui/astrolabe/pages.py",
+      "mode": "0644",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "webui/astrolabe/static.py",
+      "node": "primary",
+      "dest": "/srv/webui/astrolabe/static.py",
+      "mode": "0644",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "webui/index.html",
+      "node": "primary",
+      "dest": "/srv/webui/index.html",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "webui/deploy/auth_gate.py",
+      "node": "primary",
+      "dest": "/srv/webui/auth_gate.py",
+      "mode": "0755",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "webui/vendor/chart.umd.min.js",
+      "node": "primary",
+      "dest": "/srv/webui/vendor/chart.umd.min.js",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "webui/vendor/chartjs-adapter-date-fns.bundle.min.js",
+      "node": "primary",
+      "dest": "/srv/webui/vendor/chartjs-adapter-date-fns.bundle.min.js",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "webui/vendor/fonts.css",
+      "node": "primary",
+      "dest": "/srv/webui/vendor/fonts.css",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "webui/vendor/material-symbols.css",
+      "node": "primary",
+      "dest": "/srv/webui/vendor/material-symbols.css",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "webui/vendor/fonts/GoogleSans-400-latin-ext.woff2",
+      "node": "primary",
+      "dest": "/srv/webui/vendor/fonts/GoogleSans-400-latin-ext.woff2",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "webui/vendor/fonts/GoogleSans-400-latin.woff2",
+      "node": "primary",
+      "dest": "/srv/webui/vendor/fonts/GoogleSans-400-latin.woff2",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "webui/vendor/fonts/GoogleSans-500-latin-ext.woff2",
+      "node": "primary",
+      "dest": "/srv/webui/vendor/fonts/GoogleSans-500-latin-ext.woff2",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "webui/vendor/fonts/GoogleSans-500-latin.woff2",
+      "node": "primary",
+      "dest": "/srv/webui/vendor/fonts/GoogleSans-500-latin.woff2",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "webui/vendor/fonts/GoogleSans-700-latin-ext.woff2",
+      "node": "primary",
+      "dest": "/srv/webui/vendor/fonts/GoogleSans-700-latin-ext.woff2",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "webui/vendor/fonts/GoogleSans-700-latin.woff2",
+      "node": "primary",
+      "dest": "/srv/webui/vendor/fonts/GoogleSans-700-latin.woff2",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "webui/vendor/fonts/GoogleSansText-400-latin-ext.woff2",
+      "node": "primary",
+      "dest": "/srv/webui/vendor/fonts/GoogleSansText-400-latin-ext.woff2",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "webui/vendor/fonts/GoogleSansText-400-latin.woff2",
+      "node": "primary",
+      "dest": "/srv/webui/vendor/fonts/GoogleSansText-400-latin.woff2",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "webui/vendor/fonts/GoogleSansText-500-latin-ext.woff2",
+      "node": "primary",
+      "dest": "/srv/webui/vendor/fonts/GoogleSansText-500-latin-ext.woff2",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "webui/vendor/fonts/GoogleSansText-500-latin.woff2",
+      "node": "primary",
+      "dest": "/srv/webui/vendor/fonts/GoogleSansText-500-latin.woff2",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "webui/vendor/fonts/RobotoMono-400-latin-ext.woff2",
+      "node": "primary",
+      "dest": "/srv/webui/vendor/fonts/RobotoMono-400-latin-ext.woff2",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "webui/vendor/fonts/RobotoMono-400-latin.woff2",
+      "node": "primary",
+      "dest": "/srv/webui/vendor/fonts/RobotoMono-400-latin.woff2",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "webui/vendor/fonts/RobotoMono-500-latin-ext.woff2",
+      "node": "primary",
+      "dest": "/srv/webui/vendor/fonts/RobotoMono-500-latin-ext.woff2",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "webui/vendor/fonts/RobotoMono-500-latin.woff2",
+      "node": "primary",
+      "dest": "/srv/webui/vendor/fonts/RobotoMono-500-latin.woff2",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "webui/vendor/fonts/RobotoMono-600-latin-ext.woff2",
+      "node": "primary",
+      "dest": "/srv/webui/vendor/fonts/RobotoMono-600-latin-ext.woff2",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "webui/vendor/fonts/RobotoMono-600-latin.woff2",
+      "node": "primary",
+      "dest": "/srv/webui/vendor/fonts/RobotoMono-600-latin.woff2",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/units/astrolabe-webui-gate.service",
+      "node": "primary",
+      "dest": "/etc/systemd/system/astrolabe-webui-gate.service",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/units/astrolabe-webui.service",
+      "node": "primary",
+      "dest": "/etc/systemd/system/astrolabe-webui.service",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/units/primary-watch-backup.service",
+      "node": "primary",
+      "dest": "/etc/systemd/system/primary-watch-backup.service",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/units/primary-watch-backup.timer",
+      "node": "primary",
+      "dest": "/etc/systemd/system/primary-watch-backup.timer",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/units/primary-watch-backup.sh",
+      "node": "primary",
+      "dest": "/root/primary-watch-backup.sh",
+      "mode": "0755",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/units/magpie.service",
+      "node": "primary",
+      "dest": "/etc/systemd/system/magpie.service",
+      "mode": "0600",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/units/ft-agent.service",
+      "node": "primary",
+      "dest": "/etc/systemd/system/ft-agent.service",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/units/ft-alert@.service",
+      "node": "primary",
+      "dest": "/etc/systemd/system/ft-alert@.service",
+      "mode": "0600",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/units/ft-backup.service",
+      "node": "primary",
+      "dest": "/etc/systemd/system/ft-backup.service",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/units/ft-backup.timer",
+      "node": "primary",
+      "dest": "/etc/systemd/system/ft-backup.timer",
+      "mode": "0600",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/units/ft-cycle.service",
+      "node": "primary",
+      "dest": "/etc/systemd/system/ft-cycle.service",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/units/ft-cycle.timer",
+      "node": "primary",
+      "dest": "/etc/systemd/system/ft-cycle.timer",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/units/ft-daily.service",
+      "node": "primary",
+      "dest": "/etc/systemd/system/ft-daily.service",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/units/ft-daily.timer",
+      "node": "primary",
+      "dest": "/etc/systemd/system/ft-daily.timer",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/units/ft-hermes-wake.service",
+      "node": "primary",
+      "dest": "/etc/systemd/system/ft-hermes-wake.service",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/units/ft-hermes-wake.timer",
+      "node": "primary",
+      "dest": "/etc/systemd/system/ft-hermes-wake.timer",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/units/ft-kill.path",
+      "node": "primary",
+      "dest": "/etc/systemd/system/ft-kill.path",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/units/ft-kill.service",
+      "node": "primary",
+      "dest": "/etc/systemd/system/ft-kill.service",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/units/ft-opbus.path",
+      "node": "primary",
+      "dest": "/etc/systemd/system/ft-opbus.path",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/units/ft-opbus.service",
+      "node": "primary",
+      "dest": "/etc/systemd/system/ft-opbus.service",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/units/ft-tests.service",
+      "node": "primary",
+      "dest": "/etc/systemd/system/ft-tests.service",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/units/ft-tests.timer",
+      "node": "primary",
+      "dest": "/etc/systemd/system/ft-tests.timer",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/units/astrolabe.logrotate",
+      "node": "primary",
+      "dest": "/etc/logrotate.d/astrolabe",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/units/ft-brief-guard.service",
+      "node": "primary",
+      "dest": "/etc/systemd/system/ft-brief-guard.service",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/units/ft-brief-guard.timer",
+      "node": "primary",
+      "dest": "/etc/systemd/system/ft-brief-guard.timer",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/hermes/SOUL.md",
+      "node": "primary",
+      "dest": "/root/.hermes/SOUL.md",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/hermes/config.yaml",
+      "node": "primary",
+      "dest": "/root/.hermes/config.yaml",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/hermes/hermes.logrotate",
+      "node": "primary",
+      "dest": "/etc/logrotate.d/hermes",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/hermes/jobs/morning-brief.prompt.md",
+      "node": "primary",
+      "dest": "/root/.hermes/jobs/morning-brief.prompt.md",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/hermes/jobs/farm-proposer.prompt.md",
+      "node": "primary",
+      "dest": "/root/.hermes/jobs/farm-proposer.prompt.md",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/hermes/jobs/weekly-review.prompt.md",
+      "node": "primary",
+      "dest": "/root/.hermes/jobs/weekly-review.prompt.md",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/hermes/jobs/jobs.cron.json",
+      "node": "primary",
+      "dest": "/root/.hermes/jobs/jobs.cron.json",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/hermes/skills/ops/astrolabe-qa/SKILL.md",
+      "node": "primary",
+      "dest": "/root/.hermes/skills/ops/astrolabe-qa/SKILL.md",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/hermes/skills/ops/astrolabe-qa/references/opbus.md",
+      "node": "primary",
+      "dest": "/root/.hermes/skills/ops/astrolabe-qa/references/opbus.md",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/hermes/skills/ops/astrolabe-qa/scripts/query.py",
+      "node": "primary",
+      "dest": "/root/.hermes/skills/ops/astrolabe-qa/scripts/query.py",
+      "mode": "0755",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/ops/weekly_pack.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/weekly_pack.py",
+      "mode": "0755",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/units/ft-weekly-pack.service",
+      "node": "primary",
+      "dest": "/etc/systemd/system/ft-weekly-pack.service",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/units/ft-weekly-pack.timer",
+      "node": "primary",
+      "dest": "/etc/systemd/system/ft-weekly-pack.timer",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/ops/lib/__init__.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/lib/__init__.py",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/ops/lib/common.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/lib/common.py",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/ops/lib/ftapi.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/lib/ftapi.py",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/ops/lib/jsonio.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/lib/jsonio.py",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/ops/lib/lock.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/lib/lock.py",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/policy/autonomy.json",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/policy/autonomy.json",
+      "mode": "0644",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "deploy/ops/lib/policy.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/lib/policy.py",
+      "mode": "0644",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "deploy/ops/lib/packs.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/lib/packs.py",
+      "mode": "0644",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "deploy/ops/live_status.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/live_status.py",
+      "mode": "0755",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/ops/contract_check.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/contract_check.py",
+      "mode": "0755",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/units/ft-live-status.service",
+      "node": "primary",
+      "dest": "/etc/systemd/system/ft-live-status.service",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/units/ft-live-status.timer",
+      "node": "primary",
+      "dest": "/etc/systemd/system/ft-live-status.timer",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/ops/tg_probe.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/tg_probe.py",
+      "mode": "0755",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/ops/budget_guard.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/budget_guard.py",
+      "mode": "0755",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/ops/farm_score.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/farm_score.py",
+      "mode": "0755",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/budget.json",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/budget.json",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/units/ft-budget-guard.service",
+      "node": "primary",
+      "dest": "/etc/systemd/system/ft-budget-guard.service",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/units/ft-budget-guard.timer",
+      "node": "primary",
+      "dest": "/etc/systemd/system/ft-budget-guard.timer",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/units/ft-brief-refresh.service",
+      "node": "primary",
+      "dest": "/etc/systemd/system/ft-brief-refresh.service",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/units/ft-brief-refresh.timer",
+      "node": "primary",
+      "dest": "/etc/systemd/system/ft-brief-refresh.timer",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/units/ft-contract-check.service",
+      "node": "primary",
+      "dest": "/etc/systemd/system/ft-contract-check.service",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/units/ft-contract-check.timer",
+      "node": "primary",
+      "dest": "/etc/systemd/system/ft-contract-check.timer",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/backup/worker_client.py",
+      "node": "backup",
+      "dest": "/root/worker-run/worker_client.py",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/backup/audit_wake.py",
+      "node": "backup",
+      "dest": "/root/worker-run/audit_wake.py",
+      "mode": "0700",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/backup/exec_once.py",
+      "node": "backup",
+      "dest": "/root/worker-run/exec_once.py",
+      "mode": "0700",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/backup/farm_wake.py",
+      "node": "backup",
+      "dest": "/root/worker-run/farm_wake.py",
+      "mode": "0700",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/backup/intel_daily.sh",
+      "node": "backup",
+      "dest": "/root/worker-run/intel_daily.sh",
+      "mode": "0700",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/backup/nightly.sh",
+      "node": "backup",
+      "dest": "/root/worker-run/nightly.sh",
+      "mode": "0700",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/backup/primary-watch.sh",
+      "node": "backup",
+      "dest": "/root/primary-watch.sh",
+      "mode": "0755",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/backup/ft-notify.sh",
+      "node": "backup",
+      "dest": "/root/ft-notify.sh",
+      "mode": "0755",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/backup/ft-notify-file.sh",
+      "node": "backup",
+      "dest": "/root/ft-notify-file.sh",
+      "mode": "0700",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/backup/primary-watch.service",
+      "node": "backup",
+      "dest": "/etc/systemd/system/primary-watch.service",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/backup/primary-watch.timer",
+      "node": "backup",
+      "dest": "/etc/systemd/system/primary-watch.timer",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/backup/worker-nightly.service",
+      "node": "backup",
+      "dest": "/etc/systemd/system/worker-nightly.service",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/backup/worker-nightly.timer",
+      "node": "backup",
+      "dest": "/etc/systemd/system/worker-nightly.timer",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/backup/worker-farm.path",
+      "node": "backup",
+      "dest": "/etc/systemd/system/worker-farm.path",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/backup/worker-farm.service",
+      "node": "backup",
+      "dest": "/etc/systemd/system/worker-farm.service",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/backup/backup-intel.service",
+      "node": "backup",
+      "dest": "/etc/systemd/system/backup-intel.service",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/backup/backup-intel.timer",
+      "node": "backup",
+      "dest": "/etc/systemd/system/backup-intel.timer",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/ops/farm_worker.py",
+      "node": "worker",
+      "dest": "/data/farm/worker.py",
+      "mode": "0775",
+      "owner": "user:user"
+    },
+    {
+      "src": "deploy/ops/audit_replica.py",
+      "node": "worker",
+      "dest": "/data/audit/audit_replica.py",
+      "mode": "0664",
+      "owner": "user:user"
+    },
+    {
+      "src": "deploy/ops/rotate_logs.sh",
+      "node": "worker",
+      "dest": "/data/audit/rotate_logs.sh",
+      "mode": "0775",
+      "owner": "user:user"
+    },
+    {
+      "src": "deploy/intel/collect.py",
+      "node": "worker",
+      "dest": "/data/intel/collect.py",
+      "mode": "0664",
+      "owner": "user:user"
+    },
+    {
+      "src": "deploy/intel/feedback.py",
+      "node": "worker",
+      "dest": "/data/intel/feedback.py",
+      "mode": "0664",
+      "owner": "user:user"
+    },
+    {
+      "src": "deploy/intel/intel_eval.py",
+      "node": "worker",
+      "dest": "/data/intel/intel_eval.py",
+      "mode": "0664",
+      "owner": "user:user"
+    },
+    {
+      "src": "deploy/intel/intel_probes.py",
+      "node": "worker",
+      "dest": "/data/intel/intel_probes.py",
+      "mode": "0664",
+      "owner": "user:user"
+    },
+    {
+      "src": "deploy/intel/intel_score.py",
+      "node": "worker",
+      "dest": "/data/intel/intel_score.py",
+      "mode": "0664",
+      "owner": "user:user"
+    },
+    {
+      "src": "deploy/intel/push_intel.py",
+      "node": "worker",
+      "dest": "/data/intel/push_intel.py",
+      "mode": "0775",
+      "owner": "user:user"
+    },
+    {
+      "src": "deploy/intel/rules.json",
+      "node": "worker",
+      "dest": "/data/intel/rules.json",
+      "mode": "0664",
+      "owner": "user:user"
+    },
+    {
+      "src": "deploy/intel/run_daily.sh",
+      "node": "worker",
+      "dest": "/data/intel/run_daily.sh",
+      "mode": "0775",
+      "owner": "user:user"
+    },
+    {
+      "src": "deploy/intel/s1.py",
+      "node": "worker",
+      "dest": "/data/intel/s1.py",
+      "mode": "0664",
+      "owner": "user:user"
+    },
+    {
+      "src": "deploy/intel/s4.py",
+      "node": "worker",
+      "dest": "/data/intel/s4.py",
+      "mode": "0664",
+      "owner": "user:user"
+    },
+    {
+      "src": "deploy/intel/sync_ctx.sh",
+      "node": "worker",
+      "dest": "/data/intel/sync_ctx.sh",
+      "mode": "0775",
+      "owner": "user:user"
+    },
+    {
+      "src": "deploy/ops/opbus.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/opbus.py",
+      "mode": "0644",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "deploy/ops/opverbs.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/opverbs.py",
+      "mode": "0644",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "deploy/tools/hermes_cron_audit.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/tools/hermes_cron_audit.py",
+      "mode": "0755",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/manifest.json",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/reports/deploy_manifest.json",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "deploy/ops/action_ttl.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/action_ttl.py",
+      "mode": "0644",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "deploy/ops/hermes_wake.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/hermes_wake.py",
+      "mode": "0644",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "deploy/ops/proposal.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/proposal.py",
+      "mode": "0644",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "deploy/ops/decide_log.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/decide_log.py",
+      "mode": "0644",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "deploy/ops/farm_heal.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/farm_heal.py",
+      "mode": "0644",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "deploy/ops/notify_policy.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/notify_policy.py",
+      "mode": "0644",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "deploy/ops/strategy_gate.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/strategy_gate.py",
+      "mode": "0644",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "deploy/ops/breadth_gate.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/breadth_gate.py",
+      "mode": "0644",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "deploy/ops/prereg_conc.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/prereg_conc.py",
+      "mode": "0644",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "deploy/ops/restore_drill.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/restore_drill.py",
+      "mode": "0644",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "deploy/ops/opsh/op.sh",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/opbus/bin/op.sh",
+      "mode": "0755",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "deploy/ops/serve_backup.py",
+      "node": "primary",
+      "dest": "/home/audit-replica/serve_backup.py",
+      "mode": "0644",
+      "owner": "audit-replica:audit-replica",
+      "canonical": true
+    },
+    {
+      "src": "deploy/ops/kill_guard.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/kill_guard.py",
+      "mode": "0644",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "deploy/ops/bt_run.sh",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/bt_run.sh",
+      "mode": "0755",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "deploy/ops/ttl_resume_kill.sh",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/ttl_resume_kill.sh",
+      "mode": "0755",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "deploy/ops/selfcfg.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/selfcfg.py",
+      "mode": "0644",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "deploy/ops/research_loop.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/research_loop.py",
+      "mode": "0644",
+      "owner": "root:root",
+      "canonical": true
+    },
+    {
+      "src": "webui/assets/app.css",
+      "node": "primary",
+      "dest": "/srv/webui/assets/app.css",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "webui/assets/core.js",
+      "node": "primary",
+      "dest": "/srv/webui/assets/core.js",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "webui/assets/ui.js",
+      "node": "primary",
+      "dest": "/srv/webui/assets/ui.js",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "webui/assets/charts.js",
+      "node": "primary",
+      "dest": "/srv/webui/assets/charts.js",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "webui/assets/pages.js",
+      "node": "primary",
+      "dest": "/srv/webui/assets/pages.js",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "webui/assets/panels.js",
+      "node": "primary",
+      "dest": "/srv/webui/assets/panels.js",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
+      "src": "webui/assets/boot.js",
+      "node": "primary",
+      "dest": "/srv/webui/assets/boot.js",
+      "mode": "0644",
+      "owner": "root:root"
+    }
+  ]
+}

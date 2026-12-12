@@ -1,0 +1,8 @@
+[Unit]
+Description=ASTROLABE 周报数据包（Hermes 周日 20:00 CST 读取）
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /srv/ft-dryrun/ops/weekly_pack.py
+TimeoutStartSec=300

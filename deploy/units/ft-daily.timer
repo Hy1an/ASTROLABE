@@ -1,0 +1,11 @@
+[Unit]
+Description=Run ft-dryrun daily chain (p5 + selfcheck + digest) at 00:50 UTC
+
+[Timer]
+OnCalendar=*-*-* 00:50:00 UTC
+Persistent=true
+AccuracySec=1min
+Unit=ft-daily.service
+
+[Install]
+WantedBy=timers.target

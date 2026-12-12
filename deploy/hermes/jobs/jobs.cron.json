@@ -1,0 +1,45 @@
+{
+  "note": "Hermes(magpie) 内部 cron 的仓库侧声明。运行态权威仍是 /root/.hermes/cron/jobs.json（由 magpie 维护）；本文件是整机重建、审计与 review 的输入。改任务时两边要一起改，并用 deploy/tools/hermes_cron_audit.py 校验漂移。",
+  "runtime_path": "/root/.hermes/cron/jobs.json",
+  "timezone": "Asia/Shanghai",
+  "jobs": [
+    {
+      "name": "astrolabe-morning-brief",
+      "id": "6e5729d612e9",
+      "cron": "5 9 * * *",
+      "schedule_human": "每日 09:05 CST",
+      "prompt_file": "morning-brief.prompt.md",
+      "deliver": "telegram",
+      "purpose": "只读 reports/brief_pack.json，生成六段式晨报（≤14 行）"
+    },
+    {
+      "name": "astrolabe-farm-proposer",
+      "id": null,
+      "cron": "57 8 * * *",
+      "schedule_human": "每日 08:57 CST",
+      "prompt_file": "farm-proposer.prompt.md",
+      "deliver": "local",
+      "purpose": "自主判断是否提 1-2 条回测提案（只进 farm/staging，须经 farm_propose 硬判据）"
+    },
+    {
+      "name": "astrolabe-research-loop",
+      "id": null,
+      "cron": "0 19 * * 0",
+      "schedule_human": "每周日 19:00 CST",
+      "prompt_file": null,
+      "deliver": "local",
+      "expect_enabled": false,
+      "purpose": "研究闭环 + 自我复盘（写 /output/self-review/<YYYY-Www>.md）",
+      "note": "运行态当前 disabled（2026-11-25 实测 magpie jobs.json 里 enabled=false）；声明的目标态据此标 false，如需恢复请先确认成本预算"
+    },
+    {
+      "name": "astrolabe-weekly-review",
+      "id": "513a7cc6f4ad",
+      "cron": "0 20 * * 0",
+      "schedule_human": "每周日 20:00 CST",
+      "prompt_file": "weekly-review.prompt.md",
+      "deliver": "telegram",
+      "purpose": "只读 reports/weekly_pack.json，生成七段式周报（≤15 行）"
+    }
+  ]
+}

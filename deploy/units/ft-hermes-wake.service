@@ -1,0 +1,11 @@
+[Unit]
+Description=事件驱动唤醒 Hermes（处理 critical 告警队列）
+Documentation=file:///srv/ft-dryrun/ops/hermes_wake.py
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/srv/ft-dryrun
+ExecStart=/usr/bin/python3 /srv/ft-dryrun/ops/hermes_wake.py --once
+TimeoutStartSec=420
+Nice=10

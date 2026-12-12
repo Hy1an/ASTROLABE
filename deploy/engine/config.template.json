@@ -1,0 +1,108 @@
+{
+  "bot_name": "okx-dryrun-100u",
+  "initial_state": "running",
+  "max_open_trades": 4,
+  "stake_currency": "USDT",
+  "stake_amount": 4.0,
+  "tradable_balance_ratio": 1.0,
+  "dry_run": true,
+  "dry_run_wallet": 100,
+  "timeframe": "4h",
+  "process_only_new_candles": false,
+  "ignore_buying_expired_candle_after": 600,
+  "internals": {
+    "process_throttle_secs": 30
+  },
+  "exchange": {
+    "name": "okx",
+    "key": "",
+    "secret": "",
+    "password": "",
+    "ccxt_config": {},
+    "ccxt_async_config": {},
+    "pair_whitelist": [
+      "BTC/USDT",
+      "ETH/USDT",
+      "SOL/USDT",
+      "XRP/USDT",
+      "DOGE/USDT",
+      "LINK/USDT",
+      "UNI/USDT",
+      "NEAR/USDT",
+      "ADA/USDT",
+      "ARB/USDT",
+      "BCH/USDT",
+      "BNB/USDT",
+      "ENA/USDT",
+      "FIL/USDT",
+      "GRAM/USDT",
+      "HYPE/USDT",
+      "OKB/USDT",
+      "ONDO/USDT",
+      "PEPE/USDT",
+      "STX/USDT",
+      "SUI/USDT",
+      "TRUMP/USDT",
+      "TRX/USDT",
+      "WLD/USDT",
+      "ZEC/USDT"
+    ],
+    "pair_blacklist": []
+  },
+  "pairlists": [
+    {
+      "method": "StaticPairList"
+    }
+  ],
+  "entry_pricing": {
+    "price_side": "same",
+    "use_order_book": false,
+    "order_book_top": 1,
+    "price_last_balance": 0.0,
+    "check_depth_of_market": {
+      "enabled": false,
+      "bids_to_ask_delta": 1
+    }
+  },
+  "exit_pricing": {
+    "price_side": "same",
+    "use_order_book": false,
+    "order_book_top": 1
+  },
+  "order_types": {
+    "entry": "limit",
+    "exit": "limit",
+    "stoploss": "market",
+    "stoploss_on_exchange": true
+  },
+  "stoploss_on_exchange_interval": 60,
+  "unfilledtimeout": {
+    "entry": 60,
+    "exit": 20,
+    "unit": "seconds",
+    "exit_timeout_count": 0
+  },
+  "force_entry_enable": false,
+  "telegram": {
+    "enabled": false,
+    "token": "",
+    "chat_id": ""
+  },
+  "api_server": {
+    "enabled": true,
+    "listen_ip_address": "0.0.0.0",
+    "listen_port": 8899,
+    "verbosity": "error",
+    "enable_openapi": false,
+    "jwt_secret_key": "<REDACTED>",
+    "ws_token": "<REDACTED>",
+    "CORS_origins": [],
+    "username": "ftdry",
+    "password": "<REDACTED>"
+  },
+  "db_url": "sqlite:////freqtrade/user_data/tradesv3.sqlite",
+  "logfile": "/freqtrade/user_data/logs/freqtrade.log",
+  "dataformat_ohlcv": "feather",
+  "dataformat_trades": "feather",
+  "fee": 0.0015
+}

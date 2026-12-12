@@ -1,0 +1,10 @@
+[Unit]
+Description=Worker 农场按需唤醒触发（PRIMARY farm_propose 写 farm-now 标志即触发）
+Documentation=file:///root/worker-run/nightly.sh
+
+[Path]
+PathExists=/root/worker-run/farm-now
+Unit=worker-farm.service
+
+[Install]
+WantedBy=multi-user.target

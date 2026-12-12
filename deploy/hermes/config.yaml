@@ -1,0 +1,39 @@
+providers:
+  magpie:
+    api_key: magpie
+    api_mode: chat_completions
+    # magpie: points at magpie's local gateway; Disconnect in magpie or `magpie uninstall` undoes it, or remove this entry and pick another model
+    base_url: http://127.0.0.1:3425/v1
+    extra_headers:
+      User-Agent: hermes-agent
+    models:
+      - commandcode-plan/deepseek/deepseek-v4.1-flash
+    name: magpie
+model:
+  provider: magpie
+  default: commandcode-plan/deepseek/deepseek-v4.1-flash
+_config_version: 53
+terminal:
+  backend: docker
+  # 只读喂给 agent 的系统材料；故意不挂 config.json/.env（有密钥，不进 LLM 可达空间）
+  # 安全边界（P1 提案准入隔离）：staging 为唯一 :rw 写入区，queue/results 降为 :ro，经 farm_propose.py 核验后再入队
+  docker_volumes:
+    - "/srv/ft-dryrun/reports:/srv/ft-dryrun/reports:ro"
+    - "/srv/ft-dryrun/freeze.json:/srv/ft-dryrun/freeze.json:ro"
+    - "/srv/ft-dryrun/user_data/strategies:/srv/ft-dryrun/user_data/strategies:ro"
+    - "/srv/ft-dryrun/farm/staging:/srv/ft-dryrun/farm/staging:rw"
+    - "/srv/ft-dryrun/opbus/request:/srv/ft-dryrun/opbus/request:rw"
+    - "/srv/ft-dryrun/opbus/result:/srv/ft-dryrun/opbus/result:ro"
+    - "/srv/ft-dryrun/opbus/rejected:/srv/ft-dryrun/opbus/rejected:ro"
+    - "/srv/ft-dryrun/opbus/bin:/srv/ft-dryrun/opbus/bin:ro"
+    - "/srv/ft-dryrun/farm/queue:/srv/ft-dryrun/farm/queue:ro"
+    - "/srv/ft-dryrun/farm/results:/srv/ft-dryrun/farm/results:ro"
+    - "/root/.hermes/cache/documents:/output"
+plugins:
+  # v7（2026-11-18）：移除 rtk-rewrite。沙箱内没有 rtk 可执行文件
+  # （bash: rtk: command not found, exit 127），插件每天都白报一次错。
+  enabled: []
+agent:
+  reasoning_effort: high
+gateway:
+  service_install_choice: install

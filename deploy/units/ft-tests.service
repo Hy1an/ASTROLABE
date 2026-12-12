@@ -1,0 +1,12 @@
+[Unit]
+Description=ft-dryrun 单测（7 个单元测试，三形态路径解析）
+After=network-online.target
+OnFailure=ft-alert@ft-tests.service
+
+[Service]
+Type=oneshot
+ExecStart=/srv/ft-dryrun/ops/tests/run_tests.sh
+TimeoutStartSec=600
+MemoryMax=512M
+Nice=10
+SyslogIdentifier=ft-tests

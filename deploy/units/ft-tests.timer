@@ -1,0 +1,11 @@
+[Unit]
+Description=Run ft-dryrun unit tests daily at 03:20 UTC (after daily chain)
+
+[Timer]
+OnCalendar=*-*-* 03:20:00 UTC
+Persistent=true
+AccuracySec=1min
+Unit=ft-tests.service
+
+[Install]
+WantedBy=timers.target

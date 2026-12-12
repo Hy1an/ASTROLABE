@@ -1,0 +1,31 @@
+services:
+  freqtrade:
+    image: freqtradeorg/freqtrade@sha256:bd52747f04d0472ea326480e4800dbaf9dda0313b04e511fe518d04e108c817b
+    container_name: ft-dryrun
+    restart: unless-stopped
+    mem_limit: 1g   # P2-1：防数据泄漏（异常 trade 容器吃光 4G 内存挤死引擎）
+    env_file: .env
+    volumes:
+      - ./user_data:/freqtrade/user_data
+      - ./ops:/freqtrade/ftops:ro
+      - ./freeze.json:/freqtrade/freeze.json:ro
+      - /srv/okx-market/data:/okx-csv:ro   # 只读：采集器 CSV，供 data_sync 生成 feather   # v3.12 授权层脚本（测试用；不覆盖镜像自带的 /freqtrade/ops）
+    ports:
+      - "127.0.0.1:8899:8899"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8899/api/v1/ping', timeout=5).status==200 else 1)\""]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 90s
+    command: >
+      trade
+      --config /freqtrade/user_data/config.json
+      --strategy EmaBreakout
+      --db-url sqlite:////freqtrade/user_data/tradesv3.sqlite
+      --logfile /freqtrade/user_data/logs/freqtrade.log

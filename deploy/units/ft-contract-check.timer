@@ -1,0 +1,9 @@
+[Unit]
+Description=每小时 :25 自检数据契约
+
+[Timer]
+OnCalendar=*-*-* *:25:00
+Persistent=false
+
+[Install]
+WantedBy=timers.target

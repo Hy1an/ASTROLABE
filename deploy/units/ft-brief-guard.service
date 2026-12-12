@@ -1,0 +1,8 @@
+[Unit]
+Description=ASTROLABE 晨报送达守卫（09:45 CST 复核 Hermes 晨报是否真的发出）
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /srv/ft-dryrun/ops/brief_guard.py
+TimeoutStartSec=600

@@ -1,0 +1,12 @@
+# Hermes 日志轮转（2026-11-18 新增）。
+# 之前 /root/.hermes/logs/ 无轮转，agent.log 单调增长（实测已 1.9MB，约 0.5MB/天）。
+/root/.hermes/logs/*.log {
+    weekly
+    rotate 4
+    maxsize 20M
+    missingok
+    notifempty
+    compress
+    delaycompress
+    copytruncate
+}

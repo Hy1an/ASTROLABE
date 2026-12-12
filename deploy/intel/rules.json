@@ -1,0 +1,77 @@
+{
+  "counterparty": {
+    "name": "对手方与协议安全",
+    "types": [
+      "security"
+    ],
+    "risk": "high",
+    "mechanism": "交易所或协议被攻击会造成流动性骤降与跳空，止损可能被跳空穿透，入场滑点放大",
+    "affected": [
+      "stop",
+      "entry"
+    ],
+    "check": "若涉及持仓 pair 的交易所，人工确认是否需要临时降仓或暂停该 pair"
+  },
+  "tradability": {
+    "name": "可交易性与合规",
+    "types": [
+      "regulatory",
+      "exchange"
+    ],
+    "risk": "medium",
+    "mechanism": "监管口径或交易所运营变更影响该 pair 的可交易性、流动性与下单精度",
+    "affected": [
+      "entry",
+      "exit"
+    ],
+    "check": "确认交易对仍可下单、最小变动与手续费是否变化"
+  },
+  "volatility": {
+    "name": "波动率与风险偏好",
+    "types": [
+      "macro"
+    ],
+    "risk": "medium",
+    "mechanism": "宏观数据抬升波动率，突破信号在数据日更容易假阳性，到期窗口内波动加大",
+    "affected": [
+      "entry",
+      "exit"
+    ],
+    "check": "数据发布日不追突破，等收盘确认"
+  },
+  "flow": {
+    "name": "资金流与持仓行为",
+    "types": [
+      "onchain"
+    ],
+    "risk": "low",
+    "mechanism": "链上流向反映持有者行为，影响突破的持续性，不改变入场条件",
+    "affected": [
+      "exit"
+    ],
+    "check": "仅作持仓期参考"
+  },
+  "demand": {
+    "name": "机构需求侧",
+    "types": [
+      "corporate"
+    ],
+    "risk": "low",
+    "mechanism": "上市公司或机构动作影响相关资产需求侧，通常不直接改变入场信号",
+    "affected": [
+      "exit"
+    ],
+    "check": "通常无需动作"
+  },
+  "narrative": {
+    "name": "观点与项目进展",
+    "types": [
+      "commentary",
+      "project"
+    ],
+    "risk": "low",
+    "mechanism": "观点与项目进展不构成新增事实，不改变策略判断",
+    "affected": [],
+    "check": "无需动作"
+  }
+}

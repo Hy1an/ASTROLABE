@@ -1,0 +1,11 @@
+[Unit]
+Description=Hermes 运维请求总线（执行 opbus/request 下的受控请求）
+Documentation=file:///srv/ft-dryrun/ops/opbus.py
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/srv/ft-dryrun
+ExecStart=/usr/bin/python3 /srv/ft-dryrun/ops/opbus.py --once
+TimeoutStartSec=1800
+Nice=5

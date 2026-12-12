@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily intel pipeline timer (replaces the untracked "crontab 0 8" entry)
+
+[Timer]
+# 08:00 CST = 00:00 UTC；BACKUP 主机时区为 Asia/Shanghai，与 RUNBOOK:326 记载一致
+OnCalendar=*-*-* 08:00:00
+Persistent=true
+Unit=backup-intel.service
+
+[Install]
+WantedBy=timers.target

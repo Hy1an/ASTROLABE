@@ -1,0 +1,10 @@
+/srv/ft-dryrun/user_data/logs/*.log /srv/ft-agent/logs/*.log {
+    su audit-replica audit-replica
+    daily
+    rotate 14
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+}

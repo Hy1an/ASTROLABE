@@ -1,0 +1,13 @@
+[Unit]
+Description=ft-dryrun hourly ops cycle (collect -> heartbeat -> data-sync -> probe -> tradereview -> alert-drain)
+After=docker.service network-online.target
+Wants=network-online.target
+OnFailure=ft-alert@ft-cycle.service
+
+[Service]
+Type=oneshot
+ExecStart=/srv/ft-dryrun/ops/cycle.sh
+TimeoutStartSec=1800
+MemoryMax=512M
+Nice=5
+SyslogIdentifier=ft-cycle

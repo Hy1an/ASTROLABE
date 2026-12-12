@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily intel pipeline wake (BACKUP -> Worker API; was "crontab 0 8")
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/root/worker-run/intel_daily.sh
+TimeoutStartSec=7500
+SyslogIdentifier=backup-intel

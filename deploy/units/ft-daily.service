@@ -1,0 +1,13 @@
+[Unit]
+Description=ft-dryrun daily chain (p5 report -> selfcheck -> telegram digest)
+After=docker.service network-online.target
+Wants=network-online.target
+OnFailure=ft-alert@ft-daily.service
+
+[Service]
+Type=oneshot
+ExecStart=/srv/ft-dryrun/ops/daily_chain.sh
+TimeoutStartSec=1800
+MemoryMax=512M
+Nice=5
+SyslogIdentifier=ft-daily-chain

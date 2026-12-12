@@ -1,0 +1,10 @@
+[Unit]
+Description=ft-dryrun watchdog for BACKUP, run from PRIMARY (symmetric to backup primary-watch)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/root/primary-watch-backup.sh
+Nice=5
+SyslogIdentifier=primary-watch-backup

@@ -1,0 +1,10 @@
+[Unit]
+Description=ASTROLABE 晨报送达守卫（每日 09:45 CST）
+
+[Timer]
+OnCalendar=*-*-* 01:45:00 UTC
+Persistent=true
+RandomizedDelaySec=60
+
+[Install]
+WantedBy=timers.target

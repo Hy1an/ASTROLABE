@@ -1,0 +1,8 @@
+[Unit]
+Description=ASTROLABE 晨报前刷新 brief_pack（09:02 CST，含当天提案者产物）
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /srv/ft-dryrun/ops/brief_pack.py
+TimeoutStartSec=180

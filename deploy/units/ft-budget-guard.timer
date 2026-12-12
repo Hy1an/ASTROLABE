@@ -1,0 +1,9 @@
+[Unit]
+Description=每 15 分钟刷新 LLM 预算状态
+
+[Timer]
+OnCalendar=*:0/15
+Persistent=false
+
+[Install]
+WantedBy=timers.target

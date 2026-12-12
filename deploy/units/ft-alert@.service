@@ -1,0 +1,7 @@
+[Unit]
+Description=ft-dryrun 失败告警派发 (%i)
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /srv/ft-dryrun/ops/unit_fail.py %i

@@ -1,0 +1,9 @@
+[Unit]
+Description=监视 Hermes 运维请求目录（出现 *.json 立即触发 ft-opbus）
+
+[Path]
+PathExistsGlob=/srv/ft-dryrun/opbus/request/*.json
+Unit=ft-opbus.service
+
+[Install]
+WantedBy=paths.target

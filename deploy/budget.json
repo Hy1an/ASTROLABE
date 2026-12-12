@@ -1,0 +1,9 @@
+{
+  "version": 2,
+  "enabled": true,
+  "daily_tokens_limit": 600000,
+  "per_task_tokens_limit": 120000,
+  "daily_requests_limit": 250,
+  "warn_pct": 80,
+  "note": "AI-2.6 预算闸门（2026-11-20 AUTONOMY-3 上调：实测峰值日 41.9 万 token（11-17）、11-18 40.7 万，原 15 万闸门天天被打爆，等于失效。现 60 万 ≈ 峰值 1.4 倍，仍能拦住无限重试，但不再误伤正常研究日）。口径=magpie usage.jsonl 当日 in+out（cache_read 单列不计）。"
+}

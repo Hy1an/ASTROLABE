@@ -1,0 +1,163 @@
+{
+  "version": "v4.9",
+  "frozen_at": "2026-11-18T07:58:30Z",
+  "strategy_sha256": "3d2ea999d88a33fc6ec06d974ab8dff1541134c674b7ae36119621f5ce5a7f80",
+  "config_sha256": "fe0667d12d07a03caa0b3b8d98733f5387ceea25b3fc33119a368dd1c8d88bde",
+  "image": "freqtradeorg/freqtrade@sha256:bd52747f04d0472ea326480e4800dbaf9dda0313b04e511fe518d04e108c817b",
+  "pairs": [
+    "BTC/USDT",
+    "ETH/USDT",
+    "SOL/USDT",
+    "XRP/USDT",
+    "DOGE/USDT",
+    "LINK/USDT",
+    "UNI/USDT",
+    "NEAR/USDT",
+    "ADA/USDT",
+    "ARB/USDT",
+    "BCH/USDT",
+    "BNB/USDT",
+    "ENA/USDT",
+    "FIL/USDT",
+    "GRAM/USDT",
+    "HYPE/USDT",
+    "OKB/USDT",
+    "ONDO/USDT",
+    "PEPE/USDT",
+    "STX/USDT",
+    "SUI/USDT",
+    "TRUMP/USDT",
+    "TRX/USDT",
+    "WLD/USDT",
+    "ZEC/USDT"
+  ],
+  "stake_amount": 4.0,
+  "max_open_trades": 4,
+  "dry_run": true,
+  "dry_run_wallet": 100,
+  "gates": [
+    "daily_entry_cap",
+    "peak_drawdown_halt",
+    "monthly_loss_halt"
+  ],
+  "p5_clock_note": "v4.1：启用波动率定仓，仓位路径变了，12 周前向观察自 2026-11-08T16:04:48Z 重新起算。 2026-11-15 WALLET-1：钱包 20→100U，仓位比例 20%→4%，P5 前向证据口径变更（此前 0 笔闭合交易，样本作废）。",
+  "note": "v4.0 精简（2026-11-08）：删除 mandate/ticket/paramapply/strategyapply/autopilot/candidate_gen、两个前向实例与演练实例、alert-drain 与 research 定时器；改动通道合并为 ops/change.py（区间/回滚/留痕）；策略 683→596 行。理由见 docs/impl/2026-11-08_精简_v4.0.md",
+  "changes": [
+    {
+      "at": "2026-11-08T13:51:58Z",
+      "note": "param change",
+      "changes": {
+        "STOPLOSS_PCT": [
+          0.03,
+          "0.031"
+        ]
+      }
+    },
+    {
+      "at": "2026-11-08T13:52:21Z",
+      "note": "param change",
+      "changes": {
+        "STOPLOSS_PCT": [
+          0.031,
+          "0.03"
+        ]
+      }
+    },
+    {
+      "at": "2026-11-08T16:04:48Z",
+      "kind": "strategy_update",
+      "detail": "启用波动率定仓（PREREG-VOL T1/T2 双过、判决 ENABLE-PROPOSAL、用户批准）：g_vol=30根对数收益std，scale=clamp(VOL_TARGET/g_vol,0.5,1.0)，stake=proposed×scale，缺失/异常回退 fixed；BOUNDS 增 VOL_TARGET/VOL_SCALE_MIN/VOL_LOOKBACK（VOL_SCALE_MAX 固定 1.0 不开放）"
+    },
+    {
+      "at": "2026-11-09T22:00:00Z",
+      "kind": "config",
+      "what": "fee: absent -> 0.0015（dry-run 手续费与回测最坏口径一致）",
+      "why": "此前无 fee 键，dry-run 走交易所回报约 0.10%/边，P5 前向收益系统性偏乐观约 0.10pp/笔",
+      "p5_clock": "不重置（口径收紧，非放宽）"
+    },
+    {
+      "at": "2026-11-09T14:30:00Z",
+      "kind": "config",
+      "what": "unfilledtimeout.exit: 60 -> 20 秒",
+      "why": "演练发现出场限价单 60 秒超时会反复改价，期间 freqtrade 已撤掉止损单，保护空窗达 2 分 10 秒",
+      "p5_clock": "不重置（收紧出场保护，不改入场频率）"
+    },
+    {
+      "at": "2026-11-13T17:17:20Z",
+      "note": "param change",
+      "changes": {
+        "startup_candle_count": [
+          60,
+          "399"
+        ]
+      }
+    },
+    {
+      "at": "2026-11-14T16:09:35Z",
+      "note": "EXPAND-1: pair_whitelist 8->25（wide25 证据 sharpe 0.784/calmar 6.07 vs 基线 0.492/4.33，用户 2026-11-15 批准）",
+      "pairs_added": [
+        "ADA",
+        "ARB",
+        "BCH",
+        "BNB",
+        "ENA",
+        "FIL",
+        "GRAM",
+        "HYPE",
+        "OKB",
+        "ONDO",
+        "PEPE",
+        "STX",
+        "SUI",
+        "TRUMP",
+        "TRX",
+        "WLD",
+        "ZEC"
+      ]
+    },
+    {
+      "at": "2026-11-15T07:45:41Z",
+      "note": "WALLET-1: dry_run_wallet 20->100（用户 operator 授权）；stake 4U / max_open 4 / 风控常量不变",
+      "action": "wallet",
+      "from": 20,
+      "to": 100,
+      "authorized_by": "operator",
+      "risk_constants_unchanged": true
+    },
+    {
+      "at": "2026-11-15T08:10:00Z",
+      "note": "修复 update_freeze 字段陈旧缺陷：pairs 8->25、frozen_at 刷新（v4.5 扩面/v4.6 钱包变更时该函数从未刷新这两字段；selfcheck 已加 pairs 对账）"
+    },
+    {
+      "at": "2026-11-18T07:50:12Z",
+      "note": "strategy swap -> EmaBreakoutBreadth",
+      "strategy": "EmaBreakoutBreadth",
+      "previous": "/srv/ft-dryrun/user_data/strategies/_archive/EmaBreakout.pre-strategy.1794988195.py"
+    },
+    {
+      "at": "2026-11-18T07:54:10Z",
+      "note": "strategy swap -> EmaBreakoutBreadth",
+      "strategy": "EmaBreakoutBreadth",
+      "previous": "/srv/ft-dryrun/user_data/strategies/_archive/EmaBreakout.pre-strategy.1794988437.py"
+    },
+    {
+      "at": "2026-11-18T07:58:30Z",
+      "note": "strategy swap -> EmaBreakoutBreadth",
+      "strategy": "EmaBreakoutBreadth",
+      "previous": "/srv/ft-dryrun/user_data/strategies/_archive/EmaBreakout.pre-strategy.1794988684.py"
+    },
+    {
+      "at": "2026-11-30T07:52:52Z",
+      "kind": "archive_sync",
+      "note": "2026-11-30 关机归档后按归档包 v4.9 对齐仓库镜像与双策略字节；仓库文件与生产归档逐字节一致",
+      "repo_sync": {
+        "EmaBreakout.py": "git checkout ff952bd -> 3d2ea999d88a33fc6ec06d974ab8dff1541134c674b7ae36119621f5ce5a7f80",
+        "EmaBreakoutBreadth.py": "git checkout 8e897fe -> 985244e431d469be5419c579352e853ddd53817dc48647c78bd0e897b8a6cd83"
+      },
+      "logic_unchanged": true,
+      "config_sha256_note": "config_sha256 保持生产含密钥 config.json 的 fe0667d1… 原值；脱敏后不可复算（template->84f44503…、scrubbed->cd2ddbe1…），非缺陷"
+    }
+  ],
+  "active_strategy": "EmaBreakoutBreadth",
+  "active_strategy_sha256": "985244e431d469be5419c579352e853ddd53817dc48647c78bd0e897b8a6cd83"
+}

@@ -1,0 +1,9 @@
+[Unit]
+Description=每日 09:02 CST 刷新 brief_pack 供 09:05 晨报读取
+
+[Timer]
+OnCalendar=*-*-* 01:02:00 UTC
+Persistent=false
+
+[Install]
+WantedBy=timers.target

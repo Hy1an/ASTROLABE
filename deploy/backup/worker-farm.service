@@ -1,0 +1,14 @@
+[Unit]
+Description=Worker 农场按需唤醒（队列非空时由 worker-farm.path 触发）
+Documentation=file:///root/worker-run/nightly.sh
+
+[Service]
+Type=oneshot
+# 先删标志再跑，避免 farm_wake 失败时 path 单元立刻重复触发
+ExecStartPre=/bin/rm -f /root/worker-run/farm-now
+ExecStart=/usr/bin/python3 /root/worker-run/farm_wake.py
+# farm_wake 内部最多等 110 分钟（MAX_MIN），留足超时余量
+TimeoutStartSec=7200
+StandardOutput=append:/root/worker-run/farm-on-demand.log
+StandardError=append:/root/worker-run/farm-on-demand.log
+Nice=10

@@ -1,0 +1,6 @@
+[Unit]
+Description=ASTROLABE KILL 执行：stopall + PAUSED + TG 告警（ops/ctl.sh kill）
+
+[Service]
+Type=oneshot
+ExecStart=/srv/ft-dryrun/ops/ctl.sh kill KILL-sentinel

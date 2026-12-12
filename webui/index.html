@@ -1,0 +1,784 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>ASTROLABE · 星盘量化监控看板</title>
+<!-- 本地静态资源（离线可用，不依赖外部 CDN） -->
+<link rel="stylesheet" href="/vendor/fonts.css">
+<link rel="stylesheet" href="/vendor/material-symbols.css?v=2">
+<script src="/vendor/chart.umd.min.js"></script>
+<script src="/vendor/chartjs-adapter-date-fns.bundle.min.js"></script>
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+
+<!-- ═══════════════ GOOGLE HEADER ═══════════════ -->
+<header>
+  <div class="header-left">
+    <div class="google-brand-logo">
+      <div class="google-dots">
+        <div class="g-dot g-dot-blue"></div>
+        <div class="g-dot g-dot-red"></div>
+        <div class="g-dot g-dot-yellow"></div>
+        <div class="g-dot g-dot-green"></div>
+      </div>
+    </div>
+    <div class="brand-text-wrap">
+      <div class="brand-title-row">
+        <span class="brand-title">ASTROLABE · 星盘</span>
+        <span class="m3-badge badge-purple" id="header-freeze-badge">v4.6 FREEZE</span>
+      </div>
+      <span class="brand-sub">OKX AI 自主投资系统 · 测方位不掌舵</span>
+    </div>
+  </div>
+
+  <div class="header-right">
+    <!-- Streamer / Privacy Mode Toggle -->
+    <button class="m3-icon-btn" id="privacy-toggle" onclick="togglePrivacyMode()" title="隐私/脱敏模式 (快捷键: P)">
+      <span class="material-symbols-outlined" id="privacy-icon" style="font-size:20px">visibility</span>
+    </button>
+
+    <button class="m3-chip m3-chip-mode-mock" id="mode-toggle" onclick="toggleMode()" title="快捷键: M">
+      <span class="material-symbols-outlined" id="mode-icon" style="font-size:18px">science</span>
+      <span id="mode-text">仿真模式</span>
+    </button>
+
+    <div class="m3-segmented-group">
+      <button class="m3-segmented-btn active" onclick="setDays(7,this)">7天</button>
+      <button class="m3-segmented-btn" onclick="setDays(30,this)">30天</button>
+      <button class="m3-segmented-btn" onclick="setDays(90,this)">90天</button>
+      <button class="m3-segmented-btn" onclick="setDays(365,this)">全部</button>
+    </div>
+
+    <button type="button" id="auto-refresh-toggle" class="m3-chip hide-sm" aria-pressed="true" onclick="toggleAutoRefresh()" title="点击暂停/继续自动刷新">
+      <span class="material-symbols-outlined" id="refresh-icon" aria-hidden="true" style="font-size:18px;color:var(--google-blue)">schedule</span>
+      <span id="refresh-countdown">30s</span>
+    </button>
+
+    <div id="conn-badge" class="online">
+      <span class="conn-dot"></span><span id="conn-text">在线</span>
+    </div>
+
+    <button type="button" class="m3-icon-btn hide-sm" onclick="openShortcutsDialog()" aria-label="键盘快捷键帮助" title="键盘快捷键帮助 (快捷键: ?)">
+      <span class="material-symbols-outlined" aria-hidden="true" style="font-size:20px">keyboard</span>
+    </button>
+    <button type="button" class="m3-icon-btn hide-sm" onclick="toggleFullscreen()" aria-label="全屏切换" title="全屏切换 (快捷键: F)">
+      <span class="material-symbols-outlined" id="fullscreen-icon" aria-hidden="true" style="font-size:20px">fullscreen</span>
+    </button>
+    <button type="button" id="btn-refresh" class="m3-icon-btn" onclick="refresh()" aria-label="立即刷新" title="立即刷新 (快捷键: R)">
+      <span class="material-symbols-outlined" aria-hidden="true" style="font-size:20px">refresh</span>
+    </button>
+  </div>
+</header>
+
+<!-- ═══════════════ GOOGLE NAVIGATION PILLS ═══════════════ -->
+<nav class="m3-nav-bar" aria-label="主导航">
+  <button type="button" class="m3-nav-pill active" aria-current="page" onclick="showPage('overview',this)">
+    <span class="material-symbols-outlined" aria-hidden="true">dashboard</span> 资产总览
+  </button>
+  <button type="button" class="m3-nav-pill" onclick="showPage('charts',this)">
+    <span class="material-symbols-outlined" aria-hidden="true">show_chart</span> 曲线图表
+  </button>
+  <button type="button" class="m3-nav-pill" onclick="showPage('open',this)">
+    <span class="material-symbols-outlined" aria-hidden="true">lock_clock</span> 当前持仓
+    <span id="open-count-badge" class="m3-badge badge-blue" style="display:none">0</span>
+  </button>
+  <button type="button" class="m3-nav-pill" onclick="showPage('signal',this)">
+    <span class="material-symbols-outlined" aria-hidden="true">sensors</span> 信号诊断
+  </button>
+  <button type="button" class="m3-nav-pill" onclick="showPage('daily-cal',this)">
+    <span class="material-symbols-outlined" aria-hidden="true">calendar_month</span> 日历明细
+  </button>
+  <button type="button" class="m3-nav-pill" onclick="showPage('history',this)">
+    <span class="material-symbols-outlined" aria-hidden="true">receipt_long</span> 历史成交
+  </button>
+  <button type="button" class="m3-nav-pill" onclick="showPage('pairs',this)">
+    <span class="material-symbols-outlined" aria-hidden="true">leaderboard</span> 标的排行
+  </button>
+  <button type="button" class="m3-nav-pill" onclick="showPage('risk',this)">
+    <span class="material-symbols-outlined" aria-hidden="true">security</span> 风控与冻结
+  </button>
+  <button type="button" class="m3-nav-pill" onclick="showPage('decisions',this)">
+    <span class="material-symbols-outlined" aria-hidden="true">neurology</span> 决策链路
+  </button>
+  <button type="button" class="m3-nav-pill" onclick="showPage('intel',this)">
+    <span class="material-symbols-outlined" aria-hidden="true">insights</span> 行情情报
+  </button>
+  <button type="button" class="m3-nav-pill" onclick="showPage('agent',this)">
+    <span class="material-symbols-outlined" aria-hidden="true">fact_check</span> 巡检晨报
+  </button>
+  <button type="button" class="m3-nav-pill" onclick="showPage('alerts',this)">
+    <span class="material-symbols-outlined" aria-hidden="true">notifications_active</span> 系统警报
+    <span id="alert-count-badge" class="m3-badge badge-yellow" style="display:none">0</span>
+  </button>
+</nav>
+
+<!-- ═══════════════ LIVE DIAGNOSIS BANNER ═══════════════ -->
+<div id="live-diag-banner" class="m3-diag-banner" style="display:none">
+  <div class="diag-banner-inner">
+    <div class="diag-banner-left">
+      <span class="material-symbols-outlined" id="diag-banner-icon" style="font-size:24px">wifi_off</span>
+      <div>
+        <div class="diag-banner-title" id="diag-banner-title">实盘生产直连模式 · 接口连接诊断中</div>
+        <div class="diag-banner-desc" id="diag-banner-desc">正在探测 Freqtrade 端口 (8899) 与 SQLite 数据库...</div>
+      </div>
+    </div>
+    <div class="diag-banner-actions" id="diag-banner-actions"></div>
+  </div>
+</div>
+
+<main>
+
+<!-- ═══════════════ OVERVIEW PAGE ═══════════════ -->
+<div id="page-overview" class="page active">
+
+  <!-- KPI Cards -->
+  <div class="grid g5">
+    <div class="m3-card">
+      <div class="card-header">
+        <div class="card-title-group">
+          <span class="material-symbols-outlined" style="font-size:18px;color:var(--google-green)">payments</span>
+          <span class="card-title">累计净收益</span>
+        </div>
+        <span id="kpi-recent-pnl-label" class="m3-badge badge-gray">近7天</span>
+      </div>
+      <div id="kpi-total-pnl" class="kpi-num neu">--</div>
+      <div class="kpi-meta">
+        <span>周期盈亏:</span>
+        <span id="kpi-recent-pnl" class="m3-badge">--</span>
+      </div>
+    </div>
+
+    <div class="m3-card">
+      <div class="card-header">
+        <div class="card-title-group">
+          <span class="material-symbols-outlined" style="font-size:18px;color:var(--google-blue)">track_changes</span>
+          <span class="card-title">策略胜率</span>
+        </div>
+        <span class="m3-badge badge-blue">基准 > 50%</span>
+      </div>
+      <div id="kpi-winrate" class="kpi-num neu">--</div>
+      <div class="kpi-meta">
+        <span id="kpi-wins">--</span> 胜 / <span id="kpi-losses">--</span> 负 (总 <span id="kpi-total">--</span>)
+      </div>
+    </div>
+
+    <div class="m3-card">
+      <div class="card-header">
+        <div class="card-title-group">
+          <span class="material-symbols-outlined" style="font-size:18px;color:var(--google-purple)">balance</span>
+          <span class="card-title">盈亏比 & 期望值</span>
+        </div>
+        <span class="m3-badge badge-purple">PF & Exp</span>
+      </div>
+      <div id="kpi-pf" class="kpi-num neu">--</div>
+      <div class="kpi-meta">
+        <span>单笔期望:</span>
+        <span id="kpi-expectancy" class="pos" style="font-weight:700">--</span>
+      </div>
+    </div>
+
+    <div class="m3-card">
+      <div class="card-header">
+        <div class="card-title-group">
+          <span class="material-symbols-outlined" style="font-size:18px;color:var(--google-red)">trending_down</span>
+          <span class="card-title">最大回撤 (MDD)</span>
+        </div>
+        <span class="m3-badge badge-red">红线 10%</span>
+      </div>
+      <div id="kpi-mdd" class="kpi-num neg">--</div>
+      <div class="kpi-meta">
+        <span>回撤比例:</span>
+        <span id="kpi-mdd-pct" class="m3-badge badge-red">--</span>
+      </div>
+    </div>
+
+    <div class="m3-card">
+      <div class="card-header">
+        <div class="card-title-group">
+          <span class="material-symbols-outlined" style="font-size:18px;color:var(--google-cyan)">pie_chart</span>
+          <span class="card-title">活跃持仓</span>
+        </div>
+        <span class="m3-badge badge-blue">上限 4 仓</span>
+      </div>
+      <div id="kpi-open" class="kpi-num neu">--</div>
+      <div class="kpi-meta">
+        <span id="kpi-open-pnl">暂无浮动盈亏</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Equity Chart + Balance Info -->
+  <div class="grid g21">
+    <div class="m3-card">
+      <div class="card-header">
+        <div class="card-title-group">
+          <span class="material-symbols-outlined" style="color:var(--google-blue)">stacked_line_chart</span>
+          <span class="card-title">资产权益走势 (Cumulative Equity)</span>
+        </div>
+        <span class="m3-badge badge-green">4H Breakout</span>
+      </div>
+      <div class="chart-box"><canvas id="chart-mini-equity"></canvas></div>
+    </div>
+
+    <div class="m3-card">
+      <div class="card-header">
+        <div class="card-title-group">
+          <span class="material-symbols-outlined" style="color:var(--google-yellow)">account_balance</span>
+          <span class="card-title">账户资金与风控水位</span>
+        </div>
+        <span class="m3-badge badge-blue">OKX 现货</span>
+      </div>
+      <div id="balance-info">
+        <div class="m3-stat-row"><span class="stat-lbl">总资产 (Equity)</span><span class="stat-val" id="bal-total">--</span></div>
+        <div class="m3-stat-row"><span class="stat-lbl">可用资金 (Free)</span><span class="stat-val" id="bal-free">--</span></div>
+        <div class="m3-stat-row"><span class="stat-lbl">占用保证金 (Used)</span><span class="stat-val" id="bal-used">--</span></div>
+        <div class="m3-stat-row"><span class="stat-lbl">累计闭仓利润</span><span class="stat-val" id="bal-pnl">--</span></div>
+        <div class="m3-stat-row"><span class="stat-lbl">引擎执行状态</span><span class="stat-val" id="engine-state">--</span></div>
+        <div class="m3-stat-row"><span class="stat-lbl">当前策略版本</span><span class="stat-val" id="engine-strategy">--</span></div>
+      </div>
+      <div style="margin-top:14px">
+        <div class="m3-progress-wrap" style="margin-bottom:0">
+          <div class="m3-progress-labels">
+            <span style="color:var(--text-tertiary)">资金使用率 (上限 16 USDT)</span>
+            <span id="used-pct-label" style="font-weight:600">0%</span>
+          </div>
+          <div class="m3-progress-track">
+            <div id="used-pct-bar" class="m3-progress-fill" style="width:0%"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Daily Bar + Top Pairs -->
+  <div class="grid g21">
+    <div class="m3-card">
+      <div class="card-header">
+        <div class="card-title-group">
+          <span class="material-symbols-outlined" style="color:var(--google-green)">bar_chart</span>
+          <span class="card-title">每日净收益柱状图 (Daily PnL)</span>
+        </div>
+        <span class="m3-badge badge-gray">红绿对比</span>
+      </div>
+      <div class="chart-box"><canvas id="chart-daily"></canvas><div class="chart-empty" id="daily-empty">引擎运行中，暂无成交数据</div></div>
+    </div>
+
+    <div class="m3-card">
+      <div class="card-header">
+        <div class="card-title-group">
+          <span class="material-symbols-outlined" style="color:var(--google-yellow)">trophy</span>
+          <span class="card-title">标的盈利排行 Top5</span>
+        </div>
+        <span class="m3-badge badge-yellow">收益榜</span>
+      </div>
+      <div id="top-pairs-list">--</div>
+    </div>
+  </div>
+
+</div>
+
+<!-- ═══════════════ CHARTS PAGE ═══════════════ -->
+<div id="page-charts" class="page">
+  <div class="grid">
+    <div class="m3-card">
+      <div class="section-title-bar">
+        <div class="section-title">
+          <span class="material-symbols-outlined" style="color:var(--google-blue)">insights</span> 资金曲线全景推演
+        </div>
+        <div class="m3-segmented-group">
+          <button class="m3-segmented-btn active" onclick="setEquityMode('cum',this)">累计收益曲线</button>
+          <button class="m3-segmented-btn" onclick="setEquityMode('daily',this)">单日收益分布</button>
+        </div>
+      </div>
+      <div class="chart-box chart-box-tall"><canvas id="chart-equity"></canvas></div>
+    </div>
+  </div>
+
+  <!-- 3 栏分析：频次、胜率、以及星期分布 (Day of Week Analysis) -->
+  <div class="grid g3">
+    <div class="m3-card">
+      <div class="card-header">
+        <div class="card-title-group">
+          <span class="material-symbols-outlined" style="color:var(--google-cyan)">swap_horiz</span>
+          <span class="card-title">每日成交笔数</span>
+        </div>
+        <span class="m3-badge badge-blue">频次</span>
+      </div>
+      <div class="chart-box"><canvas id="chart-volume"></canvas></div>
+    </div>
+
+    <div class="m3-card">
+      <div class="card-header">
+        <div class="card-title-group">
+          <span class="material-symbols-outlined" style="color:var(--google-purple)">ssid_chart</span>
+          <span class="card-title">胜率演化轨迹</span>
+        </div>
+        <span class="m3-badge badge-purple">日胜率%</span>
+      </div>
+      <div class="chart-box"><canvas id="chart-winrate"></canvas></div>
+    </div>
+
+    <!-- 成熟方案学习：Day-of-Week Alpha 星期收益表现 -->
+    <div class="m3-card">
+      <div class="card-header">
+        <div class="card-title-group">
+          <span class="material-symbols-outlined" style="color:var(--google-yellow)">date_range</span>
+          <span class="card-title">星期收益表现 (Day of Week)</span>
+        </div>
+        <span class="m3-badge badge-yellow">周期Alpha</span>
+      </div>
+      <div class="chart-box"><canvas id="chart-dow"></canvas></div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════ OPEN TRADES PAGE ═══════════════ -->
+<div id="page-open" class="page">
+  <div class="m3-card">
+    <div class="section-title-bar">
+      <div class="section-title">
+        <span class="material-symbols-outlined" style="color:var(--google-blue)">lock_clock</span> 当前在持头寸监控
+      </div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <span class="m3-badge badge-blue">单仓 4.0 USDT</span>
+        <span class="m3-badge badge-red">硬止损 -3.0%</span>
+      </div>
+    </div>
+    <div id="open-trades-list"><div class="muted" style="padding:32px;text-align:center">正在拉取持仓状态…</div></div>
+  </div>
+</div>
+
+<!-- ═══════════════ SIGNAL DIAGNOSTICS PAGE ═══════════════ -->
+<div id="page-signal" class="page">
+  <div class="m3-card">
+    <div class="section-title-bar">
+      <div class="section-title">
+        <span class="material-symbols-outlined" style="color:var(--google-green)">sensors</span> 入场信号诊断（4H 收盘突破）
+      </div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <span class="m3-badge badge-blue">EMA20 &gt; EMA60</span>
+        <span class="m3-badge badge-purple">收盘 &gt; 前 20 根最高价</span>
+      </div>
+    </div>
+    <div id="signal-summary" class="grid g4" style="margin-bottom:16px"></div>
+    <div id="signal-list"><div class="muted" style="padding:24px;text-align:center">正在计算信号状态…</div></div>
+  </div>
+
+  <div class="m3-card" style="margin-top:18px" id="signal-history">
+    <div class="muted" style="padding:24px;text-align:center">正在加载历史信号…</div>
+  </div>
+</div>
+
+<!-- ═══════════════ DAILY DETAILS & CALENDAR PAGE ═══════════════ -->
+<div id="page-daily-cal" class="page">
+  <!-- PnL Calendar Heatmap (8列：含周汇总列) -->
+  <div class="m3-card" style="margin-bottom:18px">
+    <div class="section-title-bar">
+      <div class="section-title">
+        <span class="material-symbols-outlined" style="color:var(--google-blue)">calendar_month</span> 收益日历热力图 (PnL Calendar Heatmap)
+        <small class="muted" style="font-size:12px;font-weight:400;margin-left:6px">(点击任意日期可穿透查看当日交易)</small>
+      </div>
+      <div style="display:flex;align-items:center;gap:12px">
+        <button class="m3-icon-btn" onclick="changeCalMonth(-1)">
+          <span class="material-symbols-outlined">chevron_left</span>
+        </button>
+        <span id="cal-current-month" style="font-family:'Google Sans',sans-serif;font-size:15px;font-weight:600">2026 年 11 月</span>
+        <button class="m3-icon-btn" onclick="changeCalMonth(1)">
+          <span class="material-symbols-outlined">chevron_right</span>
+        </button>
+        <button class="m3-chip" onclick="resetCalMonth()">本月</button>
+      </div>
+    </div>
+    <div class="m3-cal-scroll-wrap">
+      <div class="m3-cal-grid-8">
+        <div class="m3-cal-week-hdr">周一</div>
+        <div class="m3-cal-week-hdr">周二</div>
+        <div class="m3-cal-week-hdr">周三</div>
+        <div class="m3-cal-week-hdr">周四</div>
+        <div class="m3-cal-week-hdr">周五</div>
+        <div class="m3-cal-week-hdr">周六</div>
+        <div class="m3-cal-week-hdr">周日</div>
+        <div class="m3-cal-week-hdr summary-hdr">周累计</div>
+      </div>
+      <div id="calendar-cells" class="m3-cal-grid-8"></div>
+    </div>
+  </div>
+
+  <!-- Daily Data Table -->
+  <div class="m3-card">
+    <div class="section-title-bar">
+      <div class="section-title">
+        <span class="material-symbols-outlined" style="color:var(--google-green)">table_chart</span> 每日交易量与盈亏详细流水
+      </div>
+      <div style="display:flex;gap:8px">
+        <button class="m3-chip" onclick="exportDaily()">
+          <span class="material-symbols-outlined" style="font-size:18px">download</span> 导出每日报表 (CSV)
+        </button>
+        <button class="m3-chip" onclick="exportTrades()">
+          <span class="material-symbols-outlined" style="font-size:18px">download</span> 导出成交历史 (CSV)
+        </button>
+      </div>
+    </div>
+    <div class="m3-table-wrap">
+      <div id="daily-cal-list"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════ HISTORY PAGE ═══════════════ -->
+<div id="page-history" class="page">
+  <div class="m3-card">
+    <div class="section-title-bar">
+      <div class="section-title">
+        <span class="material-symbols-outlined" style="color:var(--google-blue)">receipt_long</span> 历史成交流水
+        <small class="muted" style="font-size:12px;font-weight:400;margin-left:6px">(点击任意行查看交易详情)</small>
+      </div>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        <div class="m3-search-bar">
+          <span class="material-symbols-outlined" style="color:var(--text-tertiary);font-size:18px">search</span>
+          <input id="hist-search" type="text" placeholder="搜索标的 (如 BTC)…" oninput="onHistoryFilterChange()">
+        </div>
+        <select id="hist-filter-res" class="m3-select" onchange="onHistoryFilterChange()">
+          <option value="all">全部盈亏</option>
+          <option value="win">仅盈利 ✅</option>
+          <option value="loss">仅亏损 ❌</option>
+        </select>
+        <select id="hist-filter-reason" class="m3-select" onchange="onHistoryFilterChange()">
+          <option value="all">所有出场原因</option>
+          <option value="roi">ROI 止盈</option>
+          <option value="trailing">移动止损 Trailing</option>
+          <option value="stop_loss">硬止损 Stop Loss</option>
+          <option value="exit_signal">策略信号出场</option>
+        </select>
+        <span id="hist-count" class="m3-badge badge-gray">0 条</span>
+      </div>
+    </div>
+    <div class="m3-table-wrap" tabindex="0" role="region" aria-labelledby="history-table-caption">
+      <table>
+        <caption id="history-table-caption" class="visually-hidden">历史成交流水表</caption>
+        <thead><tr>
+          <th scope="col">#ID</th><th scope="col">交易对</th><th scope="col">开仓时间</th><th scope="col">平仓时间</th>
+          <th scope="col">开仓价</th><th scope="col">平仓价</th><th scope="col">数量</th><th scope="col">收益率%</th><th scope="col">净盈亏(U)</th><th scope="col">手续费(U)</th><th scope="col">出场原因</th>
+        </tr></thead>
+        <tbody id="history-tbody"></tbody>
+      </table>
+    </div>
+    <!-- 分页 -->
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:16px;padding-top:14px;border-top:1px solid var(--md-sys-color-outline-variant)">
+      <span id="hist-page-info" style="font-size:12px;color:var(--text-tertiary)">第 1 页</span>
+      <div style="display:flex;gap:8px">
+        <button class="m3-chip" id="hist-btn-prev" onclick="prevHistPage()">上一页</button>
+        <button class="m3-chip" id="hist-btn-next" onclick="nextHistPage()">下一页</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════ PAIRS PAGE ═══════════════ -->
+<div id="page-pairs" class="page">
+  <!-- 利润贡献环形图 + 排行榜 -->
+  <div class="grid g3">
+    <div class="m3-card">
+      <div class="card-header">
+        <div class="card-title-group">
+          <span class="material-symbols-outlined" style="color:var(--google-blue)">donut_large</span>
+          <span class="card-title">标的利润贡献度 (Doughnut)</span>
+        </div>
+        <span class="m3-badge badge-blue" id="doughnut-badge">利润占比</span>
+      </div>
+      <div class="chart-box"><canvas id="chart-pairs-doughnut"></canvas></div>
+    </div>
+
+    <div class="m3-card">
+      <div class="card-header">
+        <div class="card-title-group">
+          <span class="material-symbols-outlined" style="color:var(--google-green)">trending_up</span>
+          <span class="card-title">标的盈利排行榜 (Net PnL)</span>
+        </div>
+        <span class="m3-badge badge-green">25对现货</span>
+      </div>
+      <div id="pairs-profit-list"></div>
+    </div>
+
+    <div class="m3-card">
+      <div class="card-header">
+        <div class="card-title-group">
+          <span class="material-symbols-outlined" style="color:var(--google-purple)">military_tech</span>
+          <span class="card-title">标的胜率排行榜 (Win Rate)</span>
+        </div>
+        <span class="m3-badge badge-purple">笔数 ≥ 3</span>
+      </div>
+      <div id="pairs-wr-list"></div>
+    </div>
+  </div>
+
+  <div class="m3-card">
+    <div class="section-title-bar">
+      <div class="section-title"><span class="material-symbols-outlined" style="color:var(--google-blue)">grid_view</span> 标的矩阵对比全表</div>
+    </div>
+    <div class="m3-table-wrap" tabindex="0" role="region" aria-labelledby="pairs-table-caption">
+      <table id="pairs-table">
+        <caption id="pairs-table-caption" class="visually-hidden">标的矩阵对比全表</caption>
+        <thead><tr>
+          <th scope="col" data-type="string"><button type="button" class="th-sort-btn" onclick="sortTableCol(this, 'pairs-table')">交易对 <span class="sort-ind" aria-hidden="true"></span></button></th>
+          <th scope="col" data-type="number"><button type="button" class="th-sort-btn" onclick="sortTableCol(this, 'pairs-table')">成交笔数 <span class="sort-ind" aria-hidden="true"></span></button></th>
+          <th scope="col" data-type="number"><button type="button" class="th-sort-btn" onclick="sortTableCol(this, 'pairs-table')">胜场 / 胜率 <span class="sort-ind" aria-hidden="true"></span></button></th>
+          <th scope="col" data-type="number"><button type="button" class="th-sort-btn" onclick="sortTableCol(this, 'pairs-table')">累计净盈亏(U) <span class="sort-ind" aria-hidden="true"></span></button></th>
+          <th scope="col" data-type="number"><button type="button" class="th-sort-btn" onclick="sortTableCol(this, 'pairs-table')">总交易量(U) <span class="sort-ind" aria-hidden="true"></span></button></th>
+          <th scope="col" data-type="number"><button type="button" class="th-sort-btn" onclick="sortTableCol(this, 'pairs-table')">均笔盈亏% <span class="sort-ind" aria-hidden="true"></span></button></th>
+          <th scope="col" data-type="number"><button type="button" class="th-sort-btn" onclick="sortTableCol(this, 'pairs-table')">最佳单笔% <span class="sort-ind" aria-hidden="true"></span></button></th>
+          <th scope="col" data-type="number"><button type="button" class="th-sort-btn" onclick="sortTableCol(this, 'pairs-table')">最差单笔% <span class="sort-ind" aria-hidden="true"></span></button></th>
+        </tr></thead>
+        <tbody id="pairs-tbody"></tbody>
+      </table>
+      <span id="pairs-sort-status" class="visually-hidden" role="status"></span>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════ RISK & SYSTEM PAGE ═══════════════ -->
+<div id="page-risk" class="page">
+  <div class="grid g2">
+    <div class="m3-card">
+      <div class="card-header">
+        <div class="card-title-group">
+          <span class="material-symbols-outlined" style="color:var(--google-blue)">shield</span>
+          <span class="card-title">实时风控水位与熔断监控</span>
+        </div>
+        <span class="m3-badge badge-blue">硬限闸门</span>
+      </div>
+      <div id="risk-meters"></div>
+    </div>
+    <div class="m3-card">
+      <div class="card-header">
+        <div class="card-title-group">
+          <span class="material-symbols-outlined" style="color:var(--google-purple)">verified_user</span>
+          <span class="card-title">ASTROLABE 策略冻结规范 (v4.6)</span>
+        </div>
+        <span class="m3-badge badge-purple">不可篡改</span>
+      </div>
+      <div id="freeze-info"></div>
+    </div>
+  </div>
+  <div class="grid g2">
+    <div class="m3-card">
+      <div class="card-header">
+        <div class="card-title-group">
+          <span class="material-symbols-outlined" style="color:var(--google-green)">sensors</span>
+          <span class="card-title">P5 信号小时探针状态</span>
+        </div>
+        <span class="m3-badge badge-green">4H 柱线</span>
+      </div>
+      <div id="p5-info"></div>
+    </div>
+    <div class="m3-card">
+      <div class="card-header">
+        <div class="card-title-group">
+          <span class="material-symbols-outlined" style="color:var(--google-cyan)">cloud_sync</span>
+          <span class="card-title">日审数据完整性与异地灾备</span>
+        </div>
+        <span class="m3-badge badge-blue">PRIMARY ↔ BACKUP 对称</span>
+      </div>
+      <div id="audit-info"></div>
+    </div>
+  </div>
+  <div class="grid g2">
+    <div class="m3-card">
+      <div class="card-header">
+        <div class="card-title-group">
+          <span class="material-symbols-outlined" style="color:var(--google-yellow)">fact_check</span>
+          <span class="card-title">P5 实盘验收门禁与信号漏斗</span>
+        </div>
+        <span class="m3-badge badge-gray" id="p5-progress-badge">统计中</span>
+      </div>
+      <div id="p5-progress-box"></div>
+    </div>
+    <div class="m3-card">
+      <div class="card-header">
+        <div class="card-title-group">
+          <span class="material-symbols-outlined" style="color:var(--google-cyan)">dns</span>
+          <span class="card-title">PRIMARY 服务器容器、资源与定时健康</span>
+        </div>
+        <span class="m3-badge badge-gray" id="host-ops-badge">--</span>
+      </div>
+      <div id="host-ops-box"></div>
+    </div>
+  </div>
+  <div class="grid g2">
+    <div class="m3-card">
+      <div class="card-header">
+        <div class="card-title-group">
+          <span class="material-symbols-outlined" style="color:var(--google-red)">ssid_chart</span>
+          <span class="card-title">策略分布漂移监控 (Drift Scan)</span>
+        </div>
+        <span class="m3-badge badge-gray" id="drift-badge">--</span>
+      </div>
+      <div id="drift-scan-box"></div>
+    </div>
+    <div class="m3-card">
+      <div class="card-header">
+        <div class="card-title-group">
+          <span class="material-symbols-outlined" style="color:var(--google-purple)">biotech</span>
+          <span class="card-title">研究空白与自研提案台账</span>
+        </div>
+        <span class="m3-badge badge-gray" id="farm-propose-badge">--</span>
+      </div>
+      <div id="farm-propose-box"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════ DECISIONS PAGE ═══════════════ -->
+<div id="page-decisions" class="page">
+  <div class="m3-card">
+    <div class="section-title-bar" style="flex-wrap:wrap;gap:10px">
+      <div class="section-title">
+        <span class="material-symbols-outlined" style="color:var(--google-purple)">psychology</span> AI 策略决策链路与信号漏斗
+        <span class="m3-badge badge-gray" id="decision-summary-badge">--</span>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <select class="m3-select" id="decision-filter-status" onchange="renderDecisions(gDecisionsData)">
+          <option value="all">全部状态</option>
+          <option value="evaluated">仅已评估 (Evaluated)</option>
+          <option value="skipped">仅跳过 (Skipped)</option>
+        </select>
+        <label class="m3-chip" style="cursor:pointer;user-select:none">
+          <input type="checkbox" id="decision-dedup" checked onchange="renderDecisions(gDecisionsData)" style="accent-color:var(--google-blue);cursor:pointer"> 折叠连续相同跳过
+        </label>
+        <span class="m3-badge badge-blue">测方位不掌舵 · 沙盒只读</span>
+      </div>
+    </div>
+    <div id="decisions-list"></div>
+  </div>
+</div>
+
+<!-- ═══════════════ INTEL PAGE ═══════════════ -->
+<div id="page-intel" class="page">
+  <div class="m3-card">
+    <div class="section-title-bar">
+      <div class="section-title">
+        <span class="material-symbols-outlined" style="color:var(--google-blue)">newspaper</span> 链上流动性与宏观情绪快报
+      </div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <button type="button" class="m3-chip" id="intel-toggle-all" aria-expanded="false" onclick="toggleAllIntel()">全部展开</button>
+        <span class="m3-badge badge-blue">情报流水线</span>
+      </div>
+    </div>
+    <div id="intel-list" class="muted">加载中…</div>
+  </div>
+</div>
+
+<!-- ═══════════════ AGENT PAGE ═══════════════ -->
+<div id="page-agent" class="page">
+  <div class="m3-card">
+    <div class="section-title-bar">
+      <div class="section-title">
+        <span class="material-symbols-outlined" style="color:var(--google-green)">task_alt</span> ft-agent 自动化巡检晨报
+      </div>
+      <span class="m3-badge badge-green">每日 08:00 CST</span>
+    </div>
+    <div id="agent-content" class="muted">加载中…</div>
+  </div>
+</div>
+
+<!-- ═══════════════ ALERTS PAGE ═══════════════ -->
+<div id="page-alerts" class="page">
+  <div class="m3-card">
+    <div class="section-title-bar">
+      <div class="section-title">
+        <span class="material-symbols-outlined" style="color:var(--google-yellow)">notifications_active</span> 系统运维与风控警报记录
+      </div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <select id="alert-filter-lvl" class="m3-select" onchange="renderAlerts(gAlertsRaw)">
+          <option value="all">全部级别</option>
+          <option value="error">严重错误 (Error)</option>
+          <option value="warn">风险警告 (Warn)</option>
+          <option value="info">常规通知 (Info)</option>
+        </select>
+        <span id="alert-count" class="m3-badge badge-yellow">0 条</span>
+      </div>
+    </div>
+    <div id="alerts-list"></div>
+  </div>
+</div>
+
+</main>
+
+<!-- ═══════════════ M3 NATIVE <dialog>: DAY DRILL-DOWN ═══════════════ -->
+<dialog id="dialog-day-drilldown" class="m3-dialog" closedby="any" aria-labelledby="drilldown-title">
+  <div class="m3-dialog-header">
+    <div class="m3-dialog-title">
+      <span class="material-symbols-outlined" aria-hidden="true" style="color:var(--google-blue)">calendar_today</span>
+      <span id="drilldown-title">日期详情</span>
+    </div>
+    <button type="button" class="m3-icon-btn" onclick="closeDayDrilldown()" aria-label="关闭弹窗"><span class="material-symbols-outlined" aria-hidden="true">close</span></button>
+  </div>
+  <div class="m3-dialog-body" id="drilldown-body">
+    <!-- 动态注入单日指标与当日订单列表 -->
+  </div>
+  <div class="m3-dialog-footer">
+    <button type="button" class="m3-chip" autofocus onclick="closeDayDrilldown()">关闭</button>
+  </div>
+</dialog>
+
+<!-- ═══════════════ M3 NATIVE <dialog>: TRADE DETAIL ═══════════════ -->
+<dialog id="dialog-trade-detail" class="m3-dialog" closedby="any" aria-labelledby="trade-detail-title">
+  <div class="m3-dialog-header">
+    <div class="m3-dialog-title">
+      <span class="material-symbols-outlined" aria-hidden="true" style="color:var(--google-purple)">receipt</span>
+      <span id="trade-detail-title">交易详细报告</span>
+    </div>
+    <button type="button" class="m3-icon-btn" onclick="closeTradeDetail()" aria-label="关闭弹窗"><span class="material-symbols-outlined" aria-hidden="true">close</span></button>
+  </div>
+  <div class="m3-dialog-body" id="trade-detail-body">
+    <!-- 动态注入单笔交易完整拆解 -->
+  </div>
+  <div class="m3-dialog-footer">
+    <button type="button" class="m3-chip" autofocus onclick="closeTradeDetail()">关闭</button>
+  </div>
+</dialog>
+
+<!-- ═══════════════ M3 NATIVE <dialog>: SHORTCUTS HELP ═══════════════ -->
+<dialog id="dialog-shortcuts" class="m3-dialog" closedby="any" aria-labelledby="shortcuts-title">
+  <div class="m3-dialog-header">
+    <div class="m3-dialog-title">
+      <span class="material-symbols-outlined" aria-hidden="true" style="color:var(--google-yellow)">keyboard</span>
+      <span id="shortcuts-title">键盘快捷键指南</span>
+    </div>
+    <button type="button" class="m3-icon-btn" onclick="closeShortcutsDialog()" aria-label="关闭弹窗"><span class="material-symbols-outlined" aria-hidden="true">close</span></button>
+  </div>
+  <div class="m3-dialog-body">
+    <table style="width:100%">
+      <tbody>
+        <tr><td><kbd style="background:var(--md-sys-color-surface-container-highest);padding:2px 8px;border-radius:4px">1 ~ 9</kbd> / <kbd style="background:var(--md-sys-color-surface-container-highest);padding:2px 8px;border-radius:4px">0</kbd> / <kbd style="background:var(--md-sys-color-surface-container-highest);padding:2px 8px;border-radius:4px">-</kbd> / <kbd style="background:var(--md-sys-color-surface-container-highest);padding:2px 8px;border-radius:4px">=</kbd></td><td>快速直达 12 个核心导航标签页</td></tr>
+        <tr><td><kbd style="background:var(--md-sys-color-surface-container-highest);padding:2px 8px;border-radius:4px">P</kbd></td><td>切换隐私/脱敏模式 (Streamer Mode)</td></tr>
+        <tr><td><kbd style="background:var(--md-sys-color-surface-container-highest);padding:2px 8px;border-radius:4px">R</kbd></td><td>立即刷新全量数据</td></tr>
+        <tr><td><kbd style="background:var(--md-sys-color-surface-container-highest);padding:2px 8px;border-radius:4px">M</kbd></td><td>在「仿真模式」与「实盘模式」间切换</td></tr>
+        <tr><td><kbd style="background:var(--md-sys-color-surface-container-highest);padding:2px 8px;border-radius:4px">F</kbd></td><td>切换全屏/退出全屏</td></tr>
+        <tr><td><kbd style="background:var(--md-sys-color-surface-container-highest);padding:2px 8px;border-radius:4px">ESC</kbd></td><td>关闭当前打开的模态弹窗</td></tr>
+        <tr><td><kbd style="background:var(--md-sys-color-surface-container-highest);padding:2px 8px;border-radius:4px">?</kbd></td><td>打开本快捷键帮助</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="m3-dialog-footer">
+    <button type="button" class="m3-chip" autofocus onclick="closeShortcutsDialog()">我知道了</button>
+  </div>
+</dialog>
+
+<!-- ═══════════════ M3 SNACKBAR ═══════════════ -->
+<div id="m3-snackbar" role="status" aria-live="polite">
+  <span class="material-symbols-outlined" id="snackbar-icon" aria-hidden="true" style="font-size:18px;color:var(--google-blue)">info</span>
+  <span id="snackbar-msg">通知信息</span>
+</div>
+
+<script src="/assets/core.js"></script>
+<script src="/assets/ui.js"></script>
+<script src="/assets/charts.js"></script>
+<script src="/assets/pages.js"></script>
+<script src="/assets/panels.js"></script>
+<script src="/assets/boot.js"></script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+[Unit]
+Description=ft-dryrun hourly ops cycle timer (replaces 6 hourly timers: okx-market :07 / ft-heartbeat :20 / ft-data-sync :25 / ft-signalprobe :35 / ft-tradereview :45 / ft-alert-drain :50)
+
+[Timer]
+OnCalendar=*-*-* *:07:00
+Unit=ft-cycle.service
+
+[Install]
+WantedBy=timers.target

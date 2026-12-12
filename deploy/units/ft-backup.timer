@@ -1,0 +1,11 @@
+[Unit]
+Description=每日 freqtrade dry-run 备份（UTC 00:20）
+
+[Timer]
+OnCalendar=*-*-* 00,06,12,18:20:00
+Persistent=true
+AccuracySec=1min
+Unit=ft-backup.service
+
+[Install]
+WantedBy=timers.target

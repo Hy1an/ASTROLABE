@@ -1,0 +1,8 @@
+[Unit]
+Description=看门狗：检查 primary 是否存活（本机 backup 上运行）
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/root/primary-watch.sh

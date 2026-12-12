@@ -1,0 +1,13 @@
+[Unit]
+Description=ft-dryrun backup chain (local archive -> offsite push to backup)
+After=docker.service network-online.target
+Wants=network-online.target
+OnFailure=ft-alert@ft-backup.service
+
+[Service]
+Type=oneshot
+ExecStart=/srv/ft-dryrun/ops/backup_chain.sh
+TimeoutStartSec=900
+MemoryMax=512M
+Nice=5
+SyslogIdentifier=ft-backup-chain

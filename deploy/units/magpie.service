@@ -1,0 +1,18 @@
+[Unit]
+Description=magpie LLM gateway (Hermes brain upstream)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Environment=HOME=/root
+EnvironmentFile=/root/.config/magpie/web_key.env
+ExecStart=/root/.local/bin/magpie serve --web
+Restart=on-failure
+RestartSec=10
+MemoryMax=512M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

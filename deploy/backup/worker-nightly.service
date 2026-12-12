@@ -1,0 +1,10 @@
+[Unit]
+Description=Worker nightly routine (one wake: replica audit + backtest farm)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/root/worker-run/nightly.sh
+TimeoutStartSec=7500
+SyslogIdentifier=worker-nightly

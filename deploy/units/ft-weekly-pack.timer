@@ -1,0 +1,10 @@
+[Unit]
+Description=每周日 19:50 CST 生成周报数据包
+
+[Timer]
+OnCalendar=Sun *-*-* 11:50:00 UTC
+Persistent=true
+RandomizedDelaySec=60
+
+[Install]
+WantedBy=timers.target

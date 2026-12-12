@@ -1,0 +1,31 @@
+# 本地缓存、编辑器与临时文件
+.tmp/
+.vscode/
+.idea/
+*.swp
+*.swo
+__pycache__/
+*.pyc
+*.log
+.DS_Store
+Thumbs.db
+
+# 敏感凭证与运行态数据：绝不入库（保留示例模板）
+*.env
+.env
+.env.*
+!.env.example
+*secret*
+*token*
+*.sqlite*
+deploy/engine/user_data/
+
+# 运行时与本地平台状态
+.dsh-ops/
+orbital/
+AGENTS.md
+
+# 本地私有过程文档与历史台账（保留在本地，不纳入公开仓库）
+docs/
+CHANGELOG.md
+OKX_AI_自主投资系统实施任务书.md
