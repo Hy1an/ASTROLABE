@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="assets/logo.svg" alt="ASTROLABE Logo" width="84" />
+
 # ASTROLABE（星盘）
 
 **面向 OKX 现货的量化交易内核、确定性风控运维与受控 AI 旁路参考系统**
@@ -13,7 +15,7 @@
 
 <br/>
 
-<img src="webui/preview_overview.png" alt="ASTROLABE WebUI 看板预览" width="92%" />
+<img src="webui/dashboard_preview.png" alt="ASTROLABE WebUI 看板预览" width="92%" />
 
 </div>
 
@@ -168,7 +170,7 @@ python3 deploy/tools/arch_audit.py --strict  # 严格模式架构审计（0 违�
 
 ```text
 .
-├── assets/              # 系统架构全景图等展示资源
+├── assets/              # 项目图标与系统架构全景图等静态展示资源
 ├── deploy/
 │   ├── engine/          # Freqtrade compose、脱敏配置模板、.env.example、freeze.json (v4.9) 与策略源码
 │   ├── ops/             # 核心运维、风控、台账、对账、AST 门禁与 opbus 脚本（含 ops/lib/）

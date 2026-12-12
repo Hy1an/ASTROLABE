@@ -1,4 +1,21 @@
-//  Chart Defaults (Google Style)
+//  Chart Defaults & Helpers
+function fmtAxisU(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return '';
+  const r = Math.abs(n) < 1e-9 ? 0 : Number(n.toFixed(2));
+  return `${r} U`;
+}
+function _areaGrad(ctx, isPos, h = 260) {
+  const g = ctx.createLinearGradient(0, 0, 0, h);
+  if (isPos) {
+    g.addColorStop(0, 'rgba(52, 211, 153, 0.28)');
+    g.addColorStop(1, 'rgba(52, 211, 153, 0.01)');
+  } else {
+    g.addColorStop(0, 'rgba(251, 113, 133, 0.28)');
+    g.addColorStop(1, 'rgba(251, 113, 133, 0.01)');
+  }
+  return g;
+}
 const _chartSigs = {};
 function destroyChart(id) {
   if (chartInstances[id]) { chartInstances[id].destroy(); delete chartInstances[id]; }
@@ -249,7 +266,7 @@ function renderMiniEquity(eq) {
         ...baseOpts,
         scales: {
           x: { grid: { display: false }, ticks: { color: th.tick } },
-          y: { min: -1, max: 1, grid: { color: th.grid }, ticks: { color: th.tick, callback: v => v + ' U' } }
+          y: { min: -1, max: 1, grid: { color: th.grid }, ticks: { color: th.tick, callback: v => fmtAxisU(v) } }
         },
         plugins: { ...baseOpts.plugins, tooltip: { enabled: false } }
       }
@@ -260,16 +277,16 @@ function renderMiniEquity(eq) {
   const data = eq.map(e => e.cum);
   const isPos = data[data.length - 1] >= 0;
   const color = isPos ? th.green : th.red;
-  const fill = isPos ? th.fillPos : th.fillNeg;
+  const fill = _areaGrad(ctx, isPos, 240);
   chartInstances['mini-equity'] = new Chart(ctx, {
     type: 'line',
     data: { labels, datasets: [{ data, borderColor: color, backgroundColor: fill,
-      borderWidth: 2.5, fill: true, tension: 0.35, pointRadius: 0, pointHoverRadius: 5 }] },
+      borderWidth: 2.2, fill: true, tension: 0.38, pointRadius: 0, pointHoverRadius: 5 }] },
     options: {
       ...baseOpts,
       scales: {
         x: { grid: { display: false }, ticks: { maxTicksLimit: 6, color: th.tick } },
-        y: { grid: { color: th.grid }, ticks: { color: th.tick, callback: v => gPrivacyMode ? '•' : v + ' U' } }
+        y: { grid: { color: th.grid }, ticks: { color: th.tick, callback: v => gPrivacyMode ? '•' : fmtAxisU(v) } }
       },
       plugins: { ...baseOpts.plugins,
         tooltip: { ...baseOpts.plugins.tooltip,
@@ -296,7 +313,7 @@ function renderEquityChart() {
         ...baseOpts,
         scales: {
           x: { ticks: { color: th.tick }, grid: { display: false } },
-          y: { min: -1, max: 1, ticks: { color: th.tick, callback: v => v + ' U' }, grid: { color: th.grid } }
+          y: { min: -1, max: 1, ticks: { color: th.tick, callback: v => fmtAxisU(v) }, grid: { color: th.grid } }
         },
         plugins: {
           ...baseOpts.plugins,
@@ -325,16 +342,16 @@ function renderEquityChart() {
   if (type === 'line') {
     const last = data[data.length-1] || 0;
     const color = last >= 0 ? th.green : th.red;
-    const fill = last >= 0 ? th.fillPos : th.fillNeg;
+    const fill = _areaGrad(ctx, last >= 0, 340);
     chartInstances['equity'] = new Chart(ctx, {
       type: 'line',
       data: { labels, datasets: [{ label, data, borderColor: color, backgroundColor: fill,
-        borderWidth: 2.5, fill: true, tension: 0.35, pointRadius: 2, pointHoverRadius: 6 }] },
+        borderWidth: 2.2, fill: true, tension: 0.38, pointRadius: 2, pointHoverRadius: 6 }] },
       options: {
         ...baseOpts,
         scales: {
           x: { ticks: { maxTicksLimit: 12, color: th.tick }, grid: { color: th.grid } },
-          y: { ticks: { color: th.tick, callback: v => gPrivacyMode ? '•' : v + ' U' }, grid: { color: th.grid } }
+          y: { ticks: { color: th.tick, callback: v => gPrivacyMode ? '•' : fmtAxisU(v) }, grid: { color: th.grid } }
         },
         plugins: { ...baseOpts.plugins,
           tooltip: { ...baseOpts.plugins.tooltip,
@@ -358,12 +375,12 @@ function renderEquityChart() {
     const bgColors = data.map(v => v >= 0 ? th.barPos : th.barNeg);
     chartInstances['equity'] = new Chart(ctx, {
       type: 'bar',
-      data: { labels, datasets: [{ label, data, backgroundColor: bgColors, borderRadius: 6 }] },
+      data: { labels, datasets: [{ label, data, backgroundColor: bgColors, borderRadius: 5, barPercentage: 0.68 }] },
       options: {
         ...baseOpts,
         scales: {
           x: { ticks: { maxTicksLimit: 12, color: th.tick }, grid: { display: false } },
-          y: { ticks: { color: th.tick, callback: v => gPrivacyMode ? '•' : v + ' U' }, grid: { color: th.grid } }
+          y: { ticks: { color: th.tick, callback: v => gPrivacyMode ? '•' : fmtAxisU(v) }, grid: { color: th.grid } }
         },
         plugins: { ...baseOpts.plugins,
           tooltip: { ...baseOpts.plugins.tooltip,
@@ -404,12 +421,12 @@ function renderDailyChart() {
   const ctx1 = document.getElementById('chart-daily').getContext('2d');
   chartInstances['daily'] = new Chart(ctx1, {
     type: 'bar',
-    data: { labels, datasets: [{ data: pnls, backgroundColor: bgColors, borderRadius: 6 }] },
+    data: { labels, datasets: [{ data: pnls, backgroundColor: bgColors, borderRadius: 5, barPercentage: 0.68 }] },
     options: {
       ...baseOpts,
       scales: {
         x: { ticks: { color: th.tick }, grid: { display: false } },
-        y: { ticks: { color: th.tick, callback: v => gPrivacyMode ? '•' : v + ' U' }, grid: { color: th.grid } }
+        y: { ticks: { color: th.tick, callback: v => gPrivacyMode ? '•' : fmtAxisU(v) }, grid: { color: th.grid } }
       },
       plugins: { ...baseOpts.plugins,
         tooltip: { ...baseOpts.plugins.tooltip,
@@ -471,12 +488,12 @@ function renderDailyChart() {
   const ctx4 = document.getElementById('chart-dow').getContext('2d');
   chartInstances['dow'] = new Chart(ctx4, {
     type: 'bar',
-    data: { labels: dowLabels, datasets: [{ data: dowData, backgroundColor: dowBgColors, borderRadius: 6 }] },
+    data: { labels: dowLabels, datasets: [{ data: dowData, backgroundColor: dowBgColors, borderRadius: 5, barPercentage: 0.68 }] },
     options: {
       ...baseOpts,
       scales: {
         x: { ticks: { color: th.tick }, grid: { display: false } },
-        y: { ticks: { color: th.tick, callback: v => gPrivacyMode ? '•' : v + ' U' }, grid: { color: th.grid } }
+        y: { ticks: { color: th.tick, callback: v => gPrivacyMode ? '•' : fmtAxisU(v) }, grid: { color: th.grid } }
       },
       plugins: { ...baseOpts.plugins,
         tooltip: { ...baseOpts.plugins.tooltip,

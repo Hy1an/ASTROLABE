@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <!-- Flat Rounded Container -->
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="#0F172A" />
+  <rect x="5.5" y="5.5" width="117" height="117" rx="26.5" stroke="#1E293B" stroke-width="3" />
+
+  <!-- Cardinal Quadrant Ticks -->
+  <line x1="64" y1="17" x2="64" y2="24" stroke="#475569" stroke-width="3.5" stroke-linecap="round" />
+  <line x1="64" y1="104" x2="64" y2="111" stroke="#475569" stroke-width="3.5" stroke-linecap="round" />
+  <line x1="17" y1="64" x2="24" y2="64" stroke="#475569" stroke-width="3.5" stroke-linecap="round" />
+  <line x1="104" y1="64" x2="111" y2="64" stroke="#475569" stroke-width="3.5" stroke-linecap="round" />
+
+  <!-- Outer Astrolabe Ring with open top-right breakout quadrant -->
+  <path d="M 79 29 A 38 38 0 1 0 100 76" stroke="#38BDF8" stroke-width="5.5" stroke-linecap="round" />
+
+  <!-- Eccentric Inner Orbit -->
+  <circle cx="57" cy="71" r="19" stroke="#818CF8" stroke-width="3.5" stroke-opacity="0.75" />
+
+  <!-- Trend Breakout Pointer -->
+  <path d="M 38 87 L 57 66 L 70 73 L 98 32" stroke="#34D399" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M 82 32 L 99 30 L 97 47" stroke="#34D399" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" />
+
+  <!-- Center Pivot Star -->
+  <circle cx="57" cy="66" r="5" fill="#F8FAFC" />
+</svg>
