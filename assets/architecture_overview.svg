@@ -19,7 +19,7 @@
   <rect x="1" y="1" width="1118" height="638" rx="17" stroke="#1E293B" stroke-width="2" />
 
   <!-- Title -->
-  <text x="560" y="38" text-anchor="middle" fill="#F8FAFC" font-family="system-ui,-apple-system,Segoe UI,sans-serif" font-size="20" font-weight="700">ASTROLABE（星盘）三层纵深隔离与运维闭环架构</text>
+  <text x="560" y="38" text-anchor="middle" fill="#F8FAFC" font-family="system-ui,-apple-system,Segoe UI,sans-serif" font-size="20" font-weight="700">ASTROLABE 三层纵深隔离与运维闭环架构</text>
   <text x="560" y="60" text-anchor="middle" fill="#94A3B8" font-family="system-ui,-apple-system,Segoe UI,sans-serif" font-size="12.5">Single-Node First · Dry-Run 锁定 · 交易内核与 AI 沙箱物理隔离 · 声明式防漂移部署</text>
 
   <!-- Primary Zone -->

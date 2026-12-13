@@ -1,7 +1,7 @@
 @echo off
 chcp 65001 >nul
 echo =======================================================
-echo  ASTROLABE (星盘) - OKX AI 自主投资系统 WebUI
+echo  ASTROLABE - OKX AI 自主投资系统 WebUI
 echo  测方位不掌舵 ｜ 策略冻结: v4.4 (EmaBreakout)
 echo =======================================================
 echo.

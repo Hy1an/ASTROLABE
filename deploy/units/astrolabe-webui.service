@@ -1,5 +1,5 @@
 [Unit]
-Description=ASTROLABE 星盘量化看板 WebUI（只读单进程，127.0.0.1:8765，支持零信任或内建 Basic Auth）
+Description=ASTROLABE 量化看板 WebUI（只读单进程，127.0.0.1:8765，支持零信任或内建 Basic Auth）
 Documentation=file:/srv/webui/README.md
 After=network-online.target docker.service
 Wants=network-online.target

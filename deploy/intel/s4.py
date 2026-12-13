@@ -467,7 +467,7 @@ def main():
     out += ["---", "",
             "模型 %s ｜ 加载 %.0fs ｜ 策略说明 %.0fs ｜ 翻译 %.0fs ｜ 总计 %.0fs"
             % (tag, load_s, gen_s, tr_s, time.time() - t0), "",
-            "—— ASTROLABE（星盘）：测方位，不掌舵。本报告为信息参考，非交易指令。"]
+            "—— ASTROLABE：测方位，不掌舵。本报告为信息参考，非交易指令。"]
     mpath = os.path.join(OUTDIR, "intel5-%s-%s.md" % (tag, day))
     open(mpath, "w", encoding="utf-8").write("\n".join(out))
     print("wrote", mpath, "and", jpath, "ok", ok_n, "/", len(groups),

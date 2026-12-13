@@ -393,7 +393,7 @@ PREFIX_ROUTES = (
 
 
 def _banner_freeze_summary():
-    fz = loaders.read_json(paths.FREEZE_PATH)
+    fz = loaders.rj(paths.FREEZE_PATH)
     if isinstance(fz, dict) and fz.get("version"):
         ver = fz.get("version")
         strat = fz.get("active_strategy") or "unknown"
@@ -414,7 +414,7 @@ def main():
     if args.host not in ("127.0.0.1", "localhost", "::1") and not auth.enabled():
         print(f"[WARN] 监听 {args.host} 且未启用 AUTH_USER/AUTH_PASS：公网暴露必须走 Cloudflare Access / Tailscale 或配置 Basic Auth。", flush=True)
     print("==================================================", flush=True)
-    print(" ASTROLABE (星盘) 量化监控看板服务端启动成功", flush=True)
+    print(" ASTROLABE 量化监控看板服务端启动成功", flush=True)
     print(" 策略冻结: %s" % _banner_freeze_summary(), flush=True)
     print(f" URL: http://{args.host}:{args.port}/", flush=True)
     print(f" Local Access: http://127.0.0.1:{args.port}/", flush=True)

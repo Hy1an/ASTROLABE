@@ -44,7 +44,7 @@ AUDIT = "/srv/ft-dryrun/reports/selfcfg/audit.jsonl"
 
 # 钉死仓库 deploy/hermes/SOUL.md 顶部红线区块（首个 `## ` 之前）的 SHA-256 锚点，
 # 防止篡改红线或绕过检查；更新 SOUL 红线区块时须同步更新此常量。
-REDLINE_SHA256 = "3ce528d40b86186ccf4e77c5c4dbd03d897adce5897814867baca0e90a90a506"
+REDLINE_SHA256 = "b71de19fa9afd74c0ef6ef0843613dcbd176b4ea32a5384be936d03b3201ee43"
 REDLINE_HASH = REDLINE_SHA256[:16]
 PROTECTED_JOBS = (
     "astrolabe-morning-brief",

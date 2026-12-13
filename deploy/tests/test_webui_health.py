@@ -115,6 +115,19 @@ class MissingArtifactTest(unittest.TestCase):
             self.assertEqual(json.loads(r2.read().decode("utf-8"))["error"], "internal_server_error")
             c2.close()
 
+    def test_banner_freeze_summary_handles_missing_and_valid(self):
+        import json
+        from unittest.mock import patch
+
+        self.assertEqual(self.S._banner_freeze_summary(), "unknown (freeze.json missing)")
+        fz_file = os.path.join(self.tmp.name, "freeze.json")
+        with open(fz_file, "w", encoding="utf-8") as fh:
+            json.dump({"version": "v4.9", "active_strategy": "EmaBreakoutBreadth", "pairs": ["BTC/USDT", "ETH/USDT"], "dry_run_wallet": 1000}, fh)
+        with patch.object(self.S.paths, "FREEZE_PATH", fz_file):
+            summary = self.S._banner_freeze_summary()
+        self.assertIn("v4.9 (EmaBreakoutBreadth)", summary)
+        self.assertIn("OKX 2对现货 (1000U)", summary)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -2,7 +2,7 @@
 
 <img src="assets/logo.svg" alt="ASTROLABE Logo" width="84" />
 
-# ASTROLABE（星盘）
+# ASTROLABE
 
 **面向 OKX 现货的量化交易内核、确定性风控运维与受控 AI 旁路参考系统**
 
