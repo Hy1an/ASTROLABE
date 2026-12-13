@@ -37,7 +37,7 @@ FEE = 0.0015
 CONTAINER_CFG = "/freqtrade/user_data/ledger_config.json"
 CONSTANTS = ("STOPLOSS_PCT", "startup_candle_count")
 
-BENCH_CSV_DIR = os.environ.get("OKX_CSV_DIR", "/srv/okx-market/data")
+BENCH_CSV_DIR = os.environ.get("MARKET_CSV_DIR") or os.environ.get("OKX_CSV_DIR") or "/srv/okx-market/data"
 BARS_PER_YEAR_4H = calc.BARS_PER_YEAR_4H
 
 # 向后兼容重导出（纯计算函数均在 risk/ledger_calc.py）
@@ -174,12 +174,14 @@ def newest_zip():
 
 
 def data_fingerprint(cfg):
-    """逐对 feather sha256 + 合并摘要。"""
-    pairs = (cfg.get("exchange") or {}).get("pair_whitelist") or []
+    """逐对 feather sha256 + 合并摘要（按配置交易所动态定位目录）。"""
+    ex_cfg = cfg.get("exchange") or {}
+    ex_name = str(ex_cfg.get("name") or os.environ.get("ASTROLABE_EXCHANGE") or "okx").strip().lower() or "okx"
+    pairs = ex_cfg.get("pair_whitelist") or []
     tf = cfg.get("timeframe", "4h")
     items, digests = [], []
     for p in sorted(pairs):
-        path = "%s/data/okx/%s-%s.feather" % (USER, p.replace("/", "_"), tf)
+        path = "%s/data/%s/%s-%s.feather" % (USER, ex_name, p.replace("/", "_"), tf)
         if not os.path.exists(path):
             items.append({"pair": p, "error": "missing"})
             continue
@@ -188,6 +190,7 @@ def data_fingerprint(cfg):
         items.append({"pair": p, "file": os.path.basename(path),
                       "sha256_16": d[:16], "bytes": os.path.getsize(path)})
     return {
+        "exchange": ex_name,
         "timeframe": tf,
         "pairs": items,
         "combined_sha256_16": hashlib.sha256("|".join(digests).encode()).hexdigest()[:16] if digests else None,

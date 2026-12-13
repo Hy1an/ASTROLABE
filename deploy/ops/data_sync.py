@@ -23,8 +23,14 @@ import json
 import os
 import sys
 
-CSV_DIR = os.environ.get("OKX_CSV_DIR", "/srv/okx-market/data")
-FEATHER_DIR = os.environ.get("FT_FEATHER_DIR", "/freqtrade/user_data/data/okx")
+_OPS_DIR = os.path.dirname(os.path.abspath(__file__))
+if _OPS_DIR not in sys.path:
+    sys.path.insert(0, _OPS_DIR)
+from lib import exchange as ex_lib  # noqa: E402
+
+CSV_DIR = os.environ.get("MARKET_CSV_DIR") or os.environ.get("OKX_CSV_DIR") or "/srv/okx-market/data"
+CONFIG_PATH = os.environ.get("FT_CONFIG", "/freqtrade/user_data/config.json")
+FEATHER_DIR = os.environ.get("FT_FEATHER_DIR") or ex_lib.exchange_data_dir("/freqtrade/user_data", config_path=CONFIG_PATH)
 TIMEFRAMES = ("4H", "1H")
 PAIRS = ("BTC", "ETH", "SOL", "XRP", "DOGE", "LINK", "UNI", "NEAR", "ADA", "ARB", "BCH", "BNB",
          "ENA", "FIL", "GRAM", "HYPE", "OKB", "ONDO", "PEPE", "STX", "SUI", "TRUMP", "TRX",
@@ -52,14 +58,34 @@ def write_feather(rows, path):
     os.replace(tmp, path)
     return len(df), last_ms
 
+def _resolve_pairs(pairs, exchange_name, config_path):
+    if pairs is not None:
+        return tuple(pairs)
+    cfg = ex_lib.load_config_safe(config_path)
+    wl = (cfg.get("exchange") or {}).get("pair_whitelist") if isinstance(cfg.get("exchange"), dict) else None
+    if isinstance(wl, list) and wl:
+        return tuple(str(p) for p in wl)
+    if exchange_name == "okx":
+        return PAIRS
+    return ex_lib.default_pairs_for_exchange(exchange_name)
+
+
 def sync_all(csv_dir=None, feather_dir=None, watermark_path=None,
-             dry_run=False, force=False, pairs=None, timeframes=None, writer=None):
-    """增量将 OKX CSV 同步至 Freqtrade feather；按文件 (size, mtime_ns) 水位跳过未变更标的。"""
+             dry_run=False, force=False, pairs=None, timeframes=None, writer=None,
+             exchange=None, config_path=None):
+    """增量将标准行情 CSV 同步至 Freqtrade feather；按文件 (size, mtime_ns) 水位跳过未变更标的。"""
+    cfg_p = config_path or CONFIG_PATH
+    ex_name = ex_lib.resolve_exchange_name(config_path=cfg_p, explicit=exchange)
     cdir = csv_dir or CSV_DIR
-    fdir = feather_dir or FEATHER_DIR
+    if feather_dir:
+        fdir = feather_dir
+    elif os.environ.get("FT_FEATHER_DIR"):
+        fdir = os.environ["FT_FEATHER_DIR"]
+    else:
+        fdir = ex_lib.exchange_data_dir("/freqtrade/user_data", exchange=ex_name)
     wmp = watermark_path or os.path.join(fdir, ".sync_watermark.json")
     tfs = tuple(timeframes) if timeframes is not None else TIMEFRAMES
-    prs = tuple(pairs) if pairs is not None else PAIRS
+    prs = _resolve_pairs(pairs, ex_name, cfg_p)
     write_fn = writer or write_feather
 
     os.makedirs(fdir, exist_ok=True)
@@ -79,9 +105,10 @@ def sync_all(csv_dir=None, feather_dir=None, watermark_path=None,
 
     for tf in tfs:
         for pair in prs:
-            src = os.path.join(cdir, "%s-USDT_%s.csv" % (pair, tf))
-            dst = os.path.join(fdir, "%s_USDT-%s.feather" % (pair, tf.lower()))
-            key = "%s/%s" % (pair, tf)
+            stem = ex_lib.csv_stem(pair)
+            src = os.path.join(cdir, "%s_%s.csv" % (stem, tf))
+            dst = os.path.join(fdir, ex_lib.feather_filename(pair, tf))
+            key = "%s/%s" % (stem, tf)
             if not os.path.exists(src):
                 skipped.append("%s 无 CSV" % key)
                 continue
@@ -136,6 +163,7 @@ def sync_all(csv_dir=None, feather_dir=None, watermark_path=None,
 
     return {
         "ok": not failed,
+        "exchange": ex_name,
         "written": len(done),
         "skipped": len(skipped),
         "unchanged": unchanged,
@@ -148,15 +176,18 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="CSV → freqtrade feather 同步")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--force", action="store_true", help="忽略水位缓存强制全量重写")
+    ap.add_argument("--exchange", default=None, help="目标交易所（默认从 config.json / 环境变量解析）")
+    ap.add_argument("--config", default=None, help="Freqtrade config.json 路径")
     ap.add_argument("--csv-dir", default=None)
     ap.add_argument("--feather-dir", default=None)
     ap.add_argument("--pairs", default=None,
-                    help="逗号分隔的基础币种（默认用内置白名单）")
+                    help="逗号分隔的交易对或基础币种（默认用 config 白名单或内置白名单）")
     a = ap.parse_args(argv)
 
     pairs = tuple(p.strip() for p in (a.pairs or "").split(",") if p.strip()) or None
     summary = sync_all(csv_dir=a.csv_dir, feather_dir=a.feather_dir,
-                       dry_run=a.dry_run, force=a.force, pairs=pairs)
+                       dry_run=a.dry_run, force=a.force, pairs=pairs,
+                       exchange=a.exchange, config_path=a.config)
     print(json.dumps(summary, ensure_ascii=False))
     return 1 if summary["failed"] else 0
 

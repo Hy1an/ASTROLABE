@@ -442,6 +442,13 @@
       "owner": "root:root"
     },
     {
+      "src": "deploy/tests/test_multi_exchange.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/tests/test_multi_exchange.py",
+      "mode": "0644",
+      "owner": "root:root"
+    },
+    {
       "src": "deploy/market/collector.py",
       "node": "primary",
       "dest": "/srv/okx-market/collector.py",
@@ -1101,6 +1108,14 @@
       "dest": "/srv/ft-dryrun/ops/lib/common.py",
       "mode": "0644",
       "owner": "root:root"
+    },
+    {
+      "src": "deploy/ops/lib/exchange.py",
+      "node": "primary",
+      "dest": "/srv/ft-dryrun/ops/lib/exchange.py",
+      "mode": "0644",
+      "owner": "root:root",
+      "canonical": true
     },
     {
       "src": "deploy/ops/lib/ftapi.py",

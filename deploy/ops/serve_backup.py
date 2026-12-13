@@ -9,7 +9,7 @@ authorized_keys 的 command= 强制进入，stdin 传一个 JSON：
 农场（Worker farm worker 用）：
     {"action": "pull_tasks"}                  -> farm/queue/ 待办任务列表（mtime 升序）
     {"action": "fetch_task", "name": "..."}   -> 任务 JSON
-    {"action": "fetch_data", "name": "..."}   -> K 线 feather（user_data/data/okx/）
+    {"action": "fetch_data", "name": "...", "exchange": "okx"} -> K 线 feather（user_data/data/<exchange>/）
     {"action": "fetch_strategy", "name": "..."} -> 策略源码（user_data/strategies/）
     {"action": "fetch_variant", "name": "..."} -> 策略变体（farm/staging_strategies/，回测专用）
     {"action": "store_result", "name": "...", "data": "..."} -> 结果 -> /srv/incoming/farm_result_<name>.json
@@ -32,7 +32,9 @@ import sys
 
 BACKUP_DIR = "/srv/backup/ft-dryrun"
 FARM_QUEUE = "/srv/ft-dryrun/farm/queue"
+DATA_ROOT = "/srv/ft-dryrun/user_data/data"
 DATA_DIR = "/srv/ft-dryrun/user_data/data/okx"
+RE_EXCHANGE = re.compile(r"^[a-z0-9]{2,16}$")
 STRAT_DIR = "/srv/ft-dryrun/user_data/strategies"
 VARIANT_DIR = "/srv/ft-dryrun/farm/staging_strategies"
 INCOMING = "/srv/incoming"
@@ -137,7 +139,15 @@ def main():
         return
 
     if action == "fetch_data":
-        fetch_in(DATA_DIR, req.get("name") or "", RE_DATA)
+        ex_raw = req.get("exchange")
+        if not ex_raw or str(ex_raw).strip().lower() == "okx":
+            fetch_in(DATA_DIR, req.get("name") or "", RE_DATA)
+        else:
+            ex_name = str(ex_raw).strip().lower()
+            if not RE_EXCHANGE.match(ex_name):
+                die("bad exchange")
+            base_root = os.path.dirname(DATA_DIR) if DATA_DIR.endswith(("/okx", "\\okx")) else DATA_ROOT
+            fetch_in(os.path.join(base_root, ex_name), req.get("name") or "", RE_DATA)
         return
 
     if action == "fetch_strategy":

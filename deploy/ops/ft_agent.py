@@ -142,9 +142,26 @@ def sh(cmd, timeout=10, env=None):
 
 def _newest_candle_age_h():
     best = None
-    for p in (FT / "user_data/data/okx").glob("*-4h.feather"):
-        age = (time.time() - p.stat().st_mtime) / 3600.0
-        best = age if best is None else min(best, age)
+    data_root = FT / "user_data/data"
+    ex_dirs = []
+    try:
+        cfg = json.loads((FT / "user_data/config.json").read_text(encoding="utf-8"))
+        ex_name = str((cfg.get("exchange") or {}).get("name") or "okx").strip().lower() or "okx"
+        ex_dirs.append(data_root / ex_name)
+    except Exception:
+        pass
+    if data_root.is_dir():
+        for d in sorted(data_root.iterdir()):
+            if d.is_dir() and d not in ex_dirs:
+                ex_dirs.append(d)
+    for d in ex_dirs:
+        if not d.is_dir():
+            continue
+        for p in d.glob("*-4h.feather"):
+            age = (time.time() - p.stat().st_mtime) / 3600.0
+            best = age if best is None else min(best, age)
+        if best is not None:
+            break
     return None if best is None else round(best, 1)
 
 

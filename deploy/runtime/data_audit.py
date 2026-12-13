@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """数据体检 + 最小可下单额核查（"数字好得离谱，先怀疑自己的数据"）。
 
-只读：本地 OKX 4H CSV + OKX 公开接口 + 冻结配置。不写行情、不下单、不改配置。
+只读：本地 4H CSV + 交易所公开接口（OKX / Binance / Bybit）+ 冻结配置。不写行情、不下单、不改配置。
 输出：
   /srv/ft-dryrun/reports/data_audit.json   结构化结果（被日报引用）
   /srv/ft-dryrun/reports/suspects.jsonl    人工桶：每条可疑读数一行
@@ -13,13 +13,22 @@ import os
 import urllib.request
 from datetime import datetime, timezone
 
-DATA = "/srv/okx-market/data"
+DATA = os.environ.get("MARKET_CSV_DIR") or os.environ.get("OKX_CSV_DIR") or "/srv/okx-market/data"
 CONFIG = "/srv/ft-dryrun/user_data/config.json"
 OUT = "/srv/ft-dryrun/reports/data_audit.json"
 CONFIG_PATH = "/srv/ft-dryrun/user_data/config.json"
 FREEZE_PATH = "/srv/ft-dryrun/freeze.json"
 SUSPECTS = "/srv/ft-dryrun/reports/suspects.jsonl"
-HEADERS = {"User-Agent": "okx-data-audit/0.1"}
+HEADERS = {"User-Agent": "astrolabe-data-audit/0.2"}
+
+EXCHANGE_SOURCES = {
+    "okx": {"ticker": "www.okx.com/api/v5/market/ticker",
+            "instruments": "www.okx.com/api/v5/public/instruments"},
+    "binance": {"ticker": "api.binance.com/api/v3/ticker/price",
+                "instruments": "api.binance.com/api/v3/exchangeInfo"},
+    "bybit": {"ticker": "api.bybit.com/v5/market/tickers",
+              "instruments": "api.bybit.com/v5/market/instruments-info"},
+}
 
 STEP = 14400000  # 行情库时间戳为毫秒
 STALE_HOURS = 8.0
@@ -38,8 +47,8 @@ def get(url):
         return json.load(r)
 
 
-def load_csv(sym):
-    p = os.path.join(DATA, "%s-USDT_4H.csv" % sym)
+def load_csv(sym, quote="USDT"):
+    p = os.path.join(DATA, "%s-%s_4H.csv" % (sym, quote))
     if not os.path.exists(p):
         return None
     out = []
@@ -57,18 +66,26 @@ def load_csv(sym):
     return out
 
 
-def pairs_from_config():
+def _read_config_meta():
     global MAX_STAKE
     try:
         cfg = json.load(open(CONFIG))
+        ex = str((cfg.get("exchange") or {}).get("name") or "").strip().lower() or "okx"
         wl = cfg.get("exchange", {}).get("pair_whitelist", [])
-        syms = [w.split("/")[0] for w in wl]
+        pairs = []
+        for w in wl:
+            parts = str(w).split("/", 1)
+            pairs.append((parts[0].strip().upper(), (parts[1] if len(parts) > 1 else "USDT").strip().upper()))
         sa = cfg.get("stake_amount")
         if isinstance(sa, (int, float)) and sa > 0:
             MAX_STAKE = float(sa)
-        return syms
+        return ex, pairs
     except Exception:
-        return []
+        return os.environ.get("ASTROLABE_EXCHANGE", "okx").strip().lower() or "okx", []
+
+
+def pairs_from_config():
+    return [sym for sym, _ in _read_config_meta()[1]]
 
 
 def config_drift(findings, add):
@@ -113,8 +130,52 @@ def strategy_drift(findings, add):
     return now
 
 
+def fetch_live_pair_info(sym, quote, exchange):
+    """按交易所抓取最新价、近 8 根 4H 收盘价映射及最小下单约束。"""
+    ex = str(exchange or "okx").strip().lower()
+    if ex == "okx":
+        inst = "%s-%s" % (sym, quote)
+        tk = get("https://www.okx.com/api/v5/market/ticker?instId=%s" % inst)["data"][0]
+        live = float(tk["last"])
+        hc = get("https://www.okx.com/api/v5/market/history-candles?instId=%s&bar=4H&limit=8" % inst)["data"]
+        em = {int(rr[0]): float(rr[4]) for rr in hc}
+        ins = get("https://www.okx.com/api/v5/public/instruments?instType=SPOT&instId=%s" % inst)["data"][0]
+        minsz = float(ins["minSz"])
+        return {"live": live, "closes": em, "min_qty": minsz, "min_notional": 0.0, "minSz_raw": ins["minSz"]}
+    if ex == "binance":
+        inst = "%s%s" % (sym, quote)
+        tk = get("https://api.binance.com/api/v3/ticker/price?symbol=%s" % inst)
+        live = float(tk["price"])
+        hc = get("https://api.binance.com/api/v3/klines?symbol=%s&interval=4h&limit=8" % inst)
+        em = {int(rr[0]): float(rr[4]) for rr in hc}
+        info = get("https://api.binance.com/api/v3/exchangeInfo?symbol=%s" % inst)
+        sym_info = (info.get("symbols") or [{}])[0]
+        min_qty, min_notional = 0.0, 0.0
+        for flt in sym_info.get("filters") or []:
+            ftype = flt.get("filterType")
+            if ftype == "LOT_SIZE":
+                min_qty = float(flt.get("minQty") or 0.0)
+            elif ftype in ("NOTIONAL", "MIN_NOTIONAL"):
+                min_notional = max(min_notional, float(flt.get("minNotional") or 0.0))
+        return {"live": live, "closes": em, "min_qty": min_qty, "min_notional": min_notional,
+                "minSz_raw": str(min_qty)}
+    if ex == "bybit":
+        inst = "%s%s" % (sym, quote)
+        tk = get("https://api.bybit.com/v5/market/tickers?category=spot&symbol=%s" % inst)["result"]["list"][0]
+        live = float(tk["lastPrice"])
+        hc = get("https://api.bybit.com/v5/market/kline?category=spot&symbol=%s&interval=240&limit=8" % inst)["result"]["list"]
+        em = {int(rr[0]): float(rr[4]) for rr in hc}
+        ins = get("https://api.bybit.com/v5/market/instruments-info?category=spot&symbol=%s" % inst)["result"]["list"][0]
+        lf = ins.get("lotSizeFilter") or {}
+        min_qty = float(lf.get("minOrderQty") or 0.0)
+        min_notional = float(lf.get("minOrderAmt") or 0.0)
+        return {"live": live, "closes": em, "min_qty": min_qty, "min_notional": min_notional,
+                "minSz_raw": str(min_qty)}
+    raise ValueError("不支持的交易所实时核对: %s" % ex)
+
+
 def main():
-    symbols = pairs_from_config()
+    exchange_name, pair_items = _read_config_meta()
     now = datetime.now(timezone.utc)
     findings = []
     per_pair = {}
@@ -125,15 +186,15 @@ def main():
     rec_cfg = config_drift(findings, add)
     rec_stg = strategy_drift(findings, add)
 
-    for sym in symbols:
-        rows = load_csv(sym)
+    for sym, quote in pair_items:
+        rows = load_csv(sym, quote=quote)
         rec = {"rows": 0, "gaps": 0, "invalid": 0, "dup": 0, "lag_hours": None,
                "big_moves": 0, "zero_vol_moves": 0, "price_divergence_pct": None,
                "min_stake_u": None, "tradable_at_stake": None}
         if rows is None:
             rec["error"] = "csv_missing"
             per_pair[sym] = rec
-            add(sym, "csv_missing", {"detail": "%s/%s-USDT_4H.csv 不存在" % (DATA, sym)})
+            add(sym, "csv_missing", {"detail": "%s/%s-%s_4H.csv 不存在" % (DATA, sym, quote)})
             continue
         confirmed = [r for r in rows if r[6] == "1"]
         rec["rows"] = len(confirmed)
@@ -189,15 +250,13 @@ def main():
             add(sym, "duplicate_bars", {"count": rec["dup"]})
 
         try:
-            tk = get("https://www.okx.com/api/v5/market/ticker?instId=%s-USDT" % sym)["data"][0]
-            live = float(tk["last"])
+            info = fetch_live_pair_info(sym, quote, exchange_name)
+            live = float(info["live"])
             rec["live_last"] = live
             # 活价只作参考（盘中会自然偏离收盘价），不参与判定
             rec["live_vs_close_pct"] = round(abs(last_close / live - 1.0) * 100, 3) if live else None
             # 数据正确性检查：拿“同一根已收盘 K 线”在交易所的收盘价比，而不是把收盘价跟当前 tick 比
-            hc = get("https://www.okx.com/api/v5/market/history-candles?instId=%s-USDT&bar=4H&limit=8" % sym)["data"]
-            em = {int(rr[0]): float(rr[4]) for rr in hc}
-            exch_close = em.get(int(last_ts))
+            exch_close = info["closes"].get(int(last_ts))
             if exch_close:
                 div = abs(last_close / exch_close - 1.0)
                 rec["price_divergence_pct"] = round(div * 100, 4)
@@ -208,16 +267,18 @@ def main():
             else:
                 rec["price_divergence_pct"] = None
                 rec["note"] = "该根 K 线不在交易所返回窗口内"
-            ins = get("https://www.okx.com/api/v5/public/instruments?instType=SPOT&instId=%s-USDT" % sym)["data"][0]
-            minsz = float(ins["minSz"])
-            ft_min = minsz * live * RESERVE
-            rec["minSz"] = ins["minSz"]
+            ft_min = max(float(info["min_notional"]), float(info["min_qty"]) * live) * RESERVE
+            rec["minSz"] = info["minSz_raw"]
+            if info["min_notional"] > 0:
+                rec["minNotional"] = info["min_notional"]
             rec["min_stake_u"] = round(ft_min, 4)
             rec["tradable_at_stake"] = bool(ft_min <= MAX_STAKE + 1e-9)
             if not rec["tradable_at_stake"]:
-                add(sym, "not_tradable_at_stake", {"minSz": ins["minSz"], "live": live,
+                add(sym, "not_tradable_at_stake", {"minSz": info["minSz_raw"],
+                    "minNotional": info["min_notional"], "live": live,
                     "min_stake_u": round(ft_min, 4), "stake": MAX_STAKE,
-                    "price_needed": round(MAX_STAKE / (minsz * RESERVE), 6)})
+                    "price_needed": round(MAX_STAKE / (float(info["min_qty"]) * RESERVE), 6)
+                    if float(info["min_qty"]) > 0 else None})
         except Exception as e:
             rec["live_error"] = "%s: %s" % (type(e).__name__, str(e)[:60])
 
@@ -231,9 +292,10 @@ def main():
                  "freeze_check_error")
     status = "OK" if not findings else ("WATCH" if not any(k in hard_keys for k in counts) else "SUSPECT")
 
+    src_meta = EXCHANGE_SOURCES.get(exchange_name, {"ticker": exchange_name, "instruments": exchange_name})
     rep = {"generated_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
-           "sources": {"csv_dir": DATA, "ticker": "www.okx.com/api/v5/market/ticker",
-                       "instruments": "www.okx.com/api/v5/public/instruments"},
+           "exchange": exchange_name,
+           "sources": {"csv_dir": DATA, **src_meta},
            "thresholds": {"stale_hours": STALE_HOURS, "big_move": BIG_MOVE,
                           "price_divergence": PRICE_DIV, "reserve_factor": round(RESERVE, 4),
                           "max_stake": MAX_STAKE},

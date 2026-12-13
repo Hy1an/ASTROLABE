@@ -4,7 +4,7 @@
 
 # ASTROLABE
 
-**OKX Spot Quant Kernel, Deterministic Risk Ops & Sandboxed AI Control Plane — Single-Node First**
+**Multi-Exchange Spot Quant Kernel (OKX / Binance / Bybit), Deterministic Risk Ops & Sandboxed AI Control Plane — Single-Node First**
 
 **English** · [简体中文](README.zh-CN.md)
 
@@ -29,7 +29,7 @@
 
 ## Key Features
 
-- **Trading Kernel & Isomorphic Risk Engine**: Built on Freqtrade Dry-Run (25 OKX spot pairs, 4 concurrent slots, frozen `v4.9` baseline). [`EmaBreakout.py`](deploy/engine/EmaBreakout.py) and [`strategy_mixins.py`](deploy/engine/strategy_mixins.py) offload hard circuit breakers, volatility scaling, and parameter loading to pure-stdlib [`risk_engine.py`](deploy/engine/risk_engine.py) and [`strategy_params.json`](deploy/engine/strategy_params.json) (fail-closed validated via [`schema.py`](deploy/ops/lib/schema.py) for research/live parity). Low-correlation alpha prototypes ([`VariantMeanReversion.py`](deploy/engine/variants/VariantMeanReversion.py), [`VariantXsecMomentum.py`](deploy/engine/variants/VariantXsecMomentum.py)) and portfolio evaluation ([`portfolio_alpha.py`](research/portfolio_alpha.py)) live alongside in `variants/` and `research/`.
+- **Trading Kernel & Isomorphic Risk Engine**: Built on Freqtrade Dry-Run (supporting OKX / Binance / Bybit spot via [`exchange.py`](deploy/ops/lib/exchange.py), 4 concurrent slots, frozen `v4.9` baseline on 25 OKX spot pairs). [`EmaBreakout.py`](deploy/engine/EmaBreakout.py) and [`strategy_mixins.py`](deploy/engine/strategy_mixins.py) offload hard circuit breakers, volatility scaling, and parameter loading to pure-stdlib [`risk_engine.py`](deploy/engine/risk_engine.py) and [`strategy_params.json`](deploy/engine/strategy_params.json) (fail-closed validated via [`schema.py`](deploy/ops/lib/schema.py) for research/live parity). Low-correlation alpha prototypes ([`VariantMeanReversion.py`](deploy/engine/variants/VariantMeanReversion.py), [`VariantXsecMomentum.py`](deploy/engine/variants/VariantXsecMomentum.py)), multi-exchange constraint modeling ([`exchange_constraints.py`](research/exchange_constraints.py)), and portfolio evaluation ([`portfolio_alpha.py`](research/portfolio_alpha.py)) live alongside in `variants/` and `research/`.
 - **Deterministic Ops Loop**: `deploy/ops/` is organized into domain modules (`risk`/`farm`/`bus`/`reporting`/`sync`) behind a unified `python -m ops <command>` entrypoint, driven by streamlined `systemd` units (canonical schedule in [`SCHEDULING.md`](deploy/SCHEDULING.md)) spanning the 5-minute pulse guard (`ft-pulse.timer`), hourly sync (`cycle.sh`), daily audit chain (`daily_chain.sh`), and encrypted backups (`backup_chain.sh`).
 - **Zero-Dependency Single-Process WebUI**: Pure Python stdlib backend serving zero-CDN static assets (with JSDoc + `tsc --noEmit` static verification on `webui/assets/*.js`). Listens on `127.0.0.1:8765` for Cloudflare Access / Tailscale zero-trust ingress (or switches on in-process Basic Auth + HTTP 429 rate limiting when `AUTH_USER`/`AUTH_PASS` are configured), supporting both **deterministic Mock simulation** and **Live engine mode** out of the box.
 - **Framework-Agnostic Sandboxed AI Plane**: Slimmed-down [`SOUL.md`](deploy/hermes/SOUL.md) (~3.6 KB guardrails + routing index, loading `references/` on demand). The agent sandbox holds **zero exchange keys and zero host shell access**. Host actions run through the stdlib local MCP Server [`opbus_mcp.py`](deploy/ops/opbus_mcp.py) (typed JSON schemas over `stdio`/`unix`/loopback HTTP, compatible with `opbus.py`) backed by fixed-argv `opverbs`, while AI-generated strategy variants must pass static AST checks.
@@ -45,11 +45,11 @@ Designed around **Single-Node First (`FT_SINGLE_NODE=1` by default) and strict i
   <img src="assets/architecture_overview.svg" alt="ASTROLABE System Architecture & Defense-in-Depth Topology" width="100%" />
 </div>
 
-### 1. Horizontal Scaling Topology (1 / 2 / 3 Nodes · 224 Manifest Entries)
+### 1. Horizontal Scaling Topology (1 / 2 / 3 Nodes · 226 Manifest Entries)
 
 | Deployment Tier | Node Flag | Scope & Capabilities |
 |---|---|---|
-| **1 Node (Recommended Default)** | `--node primary` (193 entries) | Full trading engine, market collector, deterministic risk/ops timers, single-process WebUI, and sandboxed AI MCP (`opbus_mcp`) |
+| **1 Node (Recommended Default)** | `--node primary` (195 entries) | Full trading engine, multi-exchange market collector, deterministic risk/ops timers, single-process WebUI, and sandboxed AI MCP (`opbus_mcp`) |
 | **2 Nodes (Off-Site DR)** | `primary` + `--node backup` (17 entries) | Adds 6-hour encrypted off-site backups and mutual symmetric watchdogs to detect primary host silence |
 | **3 Nodes (Compute Decoupled)** | `primary` + `backup` + `--node worker` (14 entries) | Adds independent SQLite ledger reconciliation (preventing single-node blind spots), on-demand backtest farm, and local LLM intel pipeline |
 
@@ -66,7 +66,7 @@ Designed around **Single-Node First (`FT_SINGLE_NODE=1` by default) and strict i
 
 ```mermaid
 flowchart TB
-    OKX(["OKX Public Market Data"]) --> MKT["Market Collector (4H)"]
+    EX(["Exchange Public Market Data\n(OKX / Binance / Bybit)"]) --> MKT["Market Collector (4H)"]
     MKT -->|"Feather Sync"| ENG["Freqtrade Engine (dry-run · v4.9)"]
     ENG <-->|"REST / Control / Kill"| OPS["Deterministic Ops & Risk Chain (systemd)"]
     OPS -->|"Read-Only Snapshots / SQLite"| WEB["WebUI Single Process (:8765)"]
@@ -105,7 +105,7 @@ Open `http://127.0.0.1:8765/` to explore the dashboard (seeded with a determinis
 # 1) Prepare environment, strategies, and sanitized config (never commit .env)
 mkdir -p deploy/engine/user_data/strategies
 cp deploy/engine/.env.example deploy/engine/.env
-cp deploy/engine/config.template.json deploy/engine/user_data/config.json
+cp deploy/engine/config.template.json deploy/engine/user_data/config.json   # Or use config.binance.template.json for Binance Spot (raise MAX_STAKE_USDT >= 6.0 & MAX_RISK_USDT >= 0.30 in strategy_params.json for 5U MIN_NOTIONAL)
 cp deploy/engine/EmaBreakout*.py deploy/engine/strategy_mixins.py deploy/engine/risk_engine.py deploy/engine/strategy_params.json deploy/engine/user_data/strategies/
 chmod 600 deploy/engine/.env
 
@@ -190,12 +190,12 @@ uv run python deploy/tools/arch_audit.py --strict # Strict structural architectu
 │   ├── SCHEDULING.md    # Single canonical timeline-trigger-lock schedule ledger
 │   ├── policy/          # Single source of truth for autonomy & hard locks (autonomy.json)
 │   ├── tools/           # Atomic apply_manifest.py, strict arch_audit.py, etc.
-│   ├── market/          # Public OKX OHLCV incremental collector (collector.py)
-│   ├── runtime/         # Local backup, off-site push & data audit scripts
+│   ├── market/          # Multi-exchange public OHLCV incremental collector (collector.py: OKX / Binance / Bybit)
+│   ├── runtime/         # Local backup, off-site push & multi-exchange data audit (data_audit.py)
 │   ├── hermes/          # Optional AI agent integration (3.6 KB SOUL + on-demand references/)
 │   ├── backup/ & intel/ # Optional multi-node scaling: backup watchdog & local LLM intel pipeline
 │   ├── tests/           # Automated unit & boundary contract tests
-│   ├── manifest.json    # Declarative deployment manifest (224 entries)
+│   ├── manifest.json    # Declarative deployment manifest (226 entries)
 │   └── sync.py          # Manifest verification & synchronization tool
 ├── webui/               # Zero-dependency ASTROLABE read-only dashboard (JSDoc + tsc verified)
 ├── research/            # Alpha research focus, slot-permutation & portfolio validation scripts

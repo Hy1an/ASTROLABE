@@ -182,22 +182,38 @@ def _parse_recursive_table(text):
     return out
 
 
+def _resolve_task_exchange(task):
+    ex = (
+        task.get("exchange")
+        or ((task.get("config") or {}).get("exchange") or {}).get("name")
+        or os.environ.get("ASTROLABE_EXCHANGE")
+        or "okx"
+    )
+    ex_s = str(ex).strip().lower()
+    if not re.match(r"^[a-z0-9]{2,16}$", ex_s):
+        raise RuntimeError("illegal exchange name: %r" % (ex,))
+    return ex_s
+
+
 def run_one(task, strat_name, deadline):
     tid = task["id"]
     pairs = task.get("pairs") or []
     tf = task.get("timeframe") or "4h"
     tr = task.get("timerange")
+    ex_name = _resolve_task_exchange(task)
+    ex_data_dir = os.path.join(USER_DATA, "data", ex_name)
+    os.makedirs(ex_data_dir, exist_ok=True)
     data_fp = {}
     for p in pairs:
         fn = p.replace("/", "_") + "-" + tf + ".feather"
-        blob = ssh_json(json.dumps({"action": "fetch_data", "name": fn}))
+        blob = ssh_json(json.dumps({"action": "fetch_data", "name": fn, "exchange": ex_name}))
         if len(blob) < 1000:
             raise RuntimeError("feather too small: %s (%d bytes)" % (fn, len(blob)))
-        with open(os.path.join(USER_DATA, "data", "okx", fn), "wb") as f:
+        with open(os.path.join(ex_data_dir, fn), "wb") as f:
             f.write(blob)
         data_fp[fn] = hashlib.sha256(blob).hexdigest()[:16]
     cfg = dict(BASE_CONFIG)
-    cfg["exchange"] = dict(BASE_CONFIG["exchange"], pair_whitelist=pairs)
+    cfg["exchange"] = dict(BASE_CONFIG["exchange"], name=ex_name, pair_whitelist=pairs)
     cfg["timeframe"] = tf
     for k, v in (task.get("config") or {}).items():
         if k == "exchange" and isinstance(v, dict):
@@ -439,7 +455,7 @@ def main():
         return 0
     start = time.monotonic()
     deadline = start + BUDGET_MIN * 60
-    for d in ("data/okx", "strategies", "backtest_results"):
+    for d in ("data", "data/okx", "strategies", "backtest_results"):
         os.makedirs(os.path.join(USER_DATA, d), exist_ok=True)
     set_state(status="running", phase="pull", last_error="",
               started_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))

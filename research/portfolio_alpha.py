@@ -2,7 +2,7 @@
 """portfolio_alpha.py —— 多 Alpha 低相关组合评估与 Risk Parity 合成流水线（纯标准库）。
 
 集成四层评估链路：
-  1. OKX 实盘约束与同构风控回放（okx_constraints.replay_trades_with_parity）
+  1. 交易所实盘约束与同构风控回放（exchange_constraints.replay_trades_with_parity）
   2. 日度收益率对齐与两两相关性矩阵（correlation_matrix）
   3. 有界逆波动率 Risk Parity 权重求解（risk_parity_weights）
   4. 组合净值、分散化比率与 Bailey & López de Prado DSR 多重检验门禁（dsr.py）
@@ -27,7 +27,7 @@ for _d in (_ENGINE_DIR, _OPS_DIR, _RESEARCH_DIR):
         sys.path.insert(0, _d)
 
 import dsr  # noqa: E402
-import okx_constraints  # noqa: E402
+import exchange_constraints  # noqa: E402
 import risk_engine  # noqa: E402
 
 
@@ -180,6 +180,8 @@ def evaluate_portfolio(
     starting_equity: float = 100.0,
     max_slots: int = 4,
     n_trials: int | None = None,
+    exchange: str = "okx",
+    apply_exchange_constraints: bool | None = None,
     apply_okx_constraints: bool = True,
     apply_risk_engine: bool = True,
     apply_tiered_slippage: bool = True,
@@ -188,17 +190,20 @@ def evaluate_portfolio(
     if not streams_by_name:
         raise ValueError("streams_by_name 不能为空")
 
+    use_constraints = apply_okx_constraints if apply_exchange_constraints is None else bool(apply_exchange_constraints)
+    ex_name = str(exchange or "okx").strip().lower() or "okx"
     strategies_report: dict[str, Any] = {}
     daily_series: dict[str, dict[str, float]] = {}
     eff_trials = int(n_trials if n_trials is not None else len(streams_by_name))
 
     for name in sorted(streams_by_name.keys()):
-        replay = okx_constraints.replay_trades_with_parity(
+        replay = exchange_constraints.replay_trades_with_parity(
             streams_by_name[name],
             risk_cfg=risk_cfg,
             starting_equity=starting_equity,
             max_slots=max_slots,
-            apply_okx_constraints=apply_okx_constraints,
+            exchange=ex_name,
+            apply_exchange_constraints=use_constraints,
             apply_risk_engine=apply_risk_engine,
             apply_tiered_slippage=apply_tiered_slippage,
         )
@@ -270,11 +275,13 @@ def evaluate_portfolio(
     )
 
     return {
+        "exchange": ex_name,
         "n_strategies": len(streams_by_name),
         "n_trials": eff_trials,
         "days": len(all_days),
         "constraints": {
-            "apply_okx_constraints": apply_okx_constraints,
+            "apply_exchange_constraints": use_constraints,
+            "apply_okx_constraints": use_constraints,
             "apply_risk_engine": apply_risk_engine,
             "apply_tiered_slippage": apply_tiered_slippage,
         },
@@ -308,10 +315,11 @@ def _parse_stream_arg(raw: str) -> tuple[str, str]:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="ASTROLABE 多 Alpha 低相关组合评估流水线")
     ap.add_argument("--stream", action="append", required=True, help="策略成交明细流 NAME=PATH（可多次指定）")
+    ap.add_argument("--exchange", default="okx", help="交易所约束模型（okx / binance / bybit）")
     ap.add_argument("--starting-equity", type=float, default=100.0)
     ap.add_argument("--max-slots", type=int, default=4)
     ap.add_argument("--n-trials", type=int, default=None)
-    ap.add_argument("--no-okx", action="store_true")
+    ap.add_argument("--no-constraints", "--no-okx", dest="no_constraints", action="store_true")
     ap.add_argument("--no-risk", action="store_true")
     ap.add_argument("--no-slippage", action="store_true")
     ap.add_argument("--json", metavar="OUT_PATH", default="")
@@ -327,7 +335,8 @@ def main(argv: list[str] | None = None) -> int:
         starting_equity=args.starting_equity,
         max_slots=args.max_slots,
         n_trials=args.n_trials,
-        apply_okx_constraints=not args.no_okx,
+        exchange=args.exchange,
+        apply_exchange_constraints=not args.no_constraints,
         apply_risk_engine=not args.no_risk,
         apply_tiered_slippage=not args.no_slippage,
     )

@@ -22,8 +22,24 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import dsr as dsr_mod  # noqa: E402
 
+def _resolve_feather_dir():
+    env_dir = os.environ.get("FT_FEATHER_DIR", "").strip()
+    if env_dir:
+        return env_dir
+    for cfg_p in ("/freqtrade/user_data/config.json", "/srv/ft-dryrun/user_data/config.json"):
+        if os.path.isfile(cfg_p):
+            try:
+                with open(cfg_p, "r", encoding="utf-8") as fh:
+                    ex = str((json.load(fh).get("exchange") or {}).get("name") or "").strip().lower()
+                if ex:
+                    return "/freqtrade/user_data/data/" + ex
+            except Exception:
+                pass
+    return "/freqtrade/user_data/data/okx"
+
+
 TF_MS = 4 * 3600 * 1000
-DATA = "/freqtrade/user_data/data/okx"
+DATA = _resolve_feather_dir()
 SRC_CANDIDATES = (
     os.environ.get("FT_SIGNAL_LEDGER", ""),
     "/freqtrade/user_data/reports/signal_ledger_trades.jsonl.gz",

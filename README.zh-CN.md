@@ -4,7 +4,7 @@
 
 # ASTROLABE
 
-**面向 OKX 现货的量化交易内核、确定性风控运维与受控 AI 旁路参考系统**
+**多交易所现货量化内核（OKX / Binance / Bybit）、确定性风控运维与受控 AI 旁路参考系统**
 
 **简体中文** · [English](README.md)
 
@@ -29,7 +29,7 @@
 
 ## 核心特性
 
-- **交易内核与同构风控**：基于 Freqtrade Dry-Run（OKX 25 对现货、4 槽并发、`v4.9` 冻结基线），[`EmaBreakout.py`](deploy/engine/EmaBreakout.py) 与 [`strategy_mixins.py`](deploy/engine/strategy_mixins.py) 将硬熔断、波动率缩仓与配置参数抽离至纯标准库 [`risk_engine.py`](deploy/engine/risk_engine.py) 与配置清单 [`strategy_params.json`](deploy/engine/strategy_params.json)（经 [`schema.py`](deploy/ops/lib/schema.py) Fail-Closed 校验，支持 `research/` 回测与实盘同构）；另在 `variants/` 提供均值回归（[`VariantMeanReversion.py`](deploy/engine/variants/VariantMeanReversion.py)）与横截面动量（[`VariantXsecMomentum.py`](deploy/engine/variants/VariantXsecMomentum.py)）低相关 Alpha 族及组合评估流水线 [`portfolio_alpha.py`](research/portfolio_alpha.py)。
+- **交易内核与同构风控**：基于 Freqtrade Dry-Run（经 [`exchange.py`](deploy/ops/lib/exchange.py) 支持 OKX / Binance / Bybit 等现货接入，默认 4 槽并发、OKX 25 对现货 `v4.9` 冻结基线），[`EmaBreakout.py`](deploy/engine/EmaBreakout.py) 与 [`strategy_mixins.py`](deploy/engine/strategy_mixins.py) 将硬熔断、波动率缩仓与配置参数抽离至纯标准库 [`risk_engine.py`](deploy/engine/risk_engine.py) 与配置清单 [`strategy_params.json`](deploy/engine/strategy_params.json)（经 [`schema.py`](deploy/ops/lib/schema.py) Fail-Closed 校验，支持 `research/` 回测与实盘同构）；另在 `variants/` 提供均值回归（[`VariantMeanReversion.py`](deploy/engine/variants/VariantMeanReversion.py)）与横截面动量（[`VariantXsecMomentum.py`](deploy/engine/variants/VariantXsecMomentum.py)）低相关 Alpha 族、通用约束模型 [`exchange_constraints.py`](research/exchange_constraints.py) 及组合评估流水线 [`portfolio_alpha.py`](research/portfolio_alpha.py)。
 - **确定性运维闭环**：`deploy/ops/` 按 `risk`/`farm`/`bus`/`reporting`/`sync` 领域模块化组织并提供 `python -m ops <command>` 统一入口；`systemd` 单机单元与独立网关进程已收编瘦身（权威清单见 [`SCHEDULING.md`](deploy/SCHEDULING.md)），串联每 5 分钟脉搏守卫（`ft-pulse.timer`）、每小时同步（`cycle.sh`）、每日链（`daily_chain.sh`）与加密备份（`backup_chain.sh`）。
 - **零依赖单进程 WebUI 看板**：纯 Python 标准库单进程直出（前端 `webui/assets/*.js` 配 JSDoc + `tsc --noEmit` 静态防线），默认 `127.0.0.1:8765` 供 Cloudflare Access / Tailscale 零信任接入（若配置 `AUTH_USER`/`AUTH_PASS` 则原位启用单进程 Basic Auth + 429 限流，已收编淘汰独立 `auth_gate` 网关进程），开箱支持 **Mock 确定性仿真** 与 **Live 实盘直连**双模。
 - **不限框架的 AI 旁路**：[`SOUL.md`](deploy/hermes/SOUL.md) 精简为 ~3.6 KB 红线与路由索引（详细手册按需加载 `references/`），沙箱内**零交易所密钥、无宿主 Shell**，主机动作通过标准本地 MCP Server [`opbus_mcp.py`](deploy/ops/opbus_mcp.py)（强类型 Schema + `stdio`/`unix`/回环通道，兼容 `opbus.py`）映射 `opverbs` 固定 argv 动词，策略变体必须通过 AST 静态安检。
@@ -45,11 +45,11 @@
   <img src="assets/architecture_overview.svg" alt="ASTROLABE 系统架构与纵深隔离拓扑" width="100%" />
 </div>
 
-### 1. 多机水平扩展（1 / 2 / 3 节点，共 224 项声明）
+### 1. 多机水平扩展（1 / 2 / 3 节点，共 226 项声明）
 
 | 部署规模 | 节点清单 | 适用场景 |
 |---|---|---|
-| **1 台主机（推荐起步）** | `--node primary`（193 项） | 完整交易引擎、行情采集、运维风控链、单进程 WebUI 看板与 AI MCP (`opbus_mcp`) 单机闭环 |
+| **1 台主机（推荐起步）** | `--node primary`（195 项） | 完整交易引擎、多所行情采集、运维风控链、单进程 WebUI 看板与 AI MCP (`opbus_mcp`) 单机闭环 |
 | **2 台主机（异地容灾）** | `primary` + `--node backup`（17 项） | 在单机之上增加每 6h 异地备份存档与双向对称看门狗，防止主力机失联静默 |
 | **3 台主机（算力解耦）** | `primary` + `backup` + `--node worker`（14 项） | 增加独立 SQLite 复算对账（防单机盲区）、按需唤醒异步回测农场与本地情报流水线 |
 
@@ -66,7 +66,7 @@
 
 ```mermaid
 flowchart TB
-    OKX(["OKX 公开行情"]) --> MKT["Market Collector (4H)"]
+    EX(["交易所公开行情\n(OKX / Binance / Bybit)"]) --> MKT["Market Collector (4H)"]
     MKT -->|"Feather 同步"| ENG["Freqtrade Engine (dry-run · v4.9)"]
     ENG <-->|"REST / 启停 / 熔断"| OPS["确定性运维与风控链 (systemd)"]
     OPS -->|"只读快照 / SQLite"| WEB["WebUI 单进程 (:8765)"]
@@ -105,7 +105,7 @@ webui\start.bat
 # 1) 准备环境变量、策略文件与脱敏配置（切勿提交 .env）
 mkdir -p deploy/engine/user_data/strategies
 cp deploy/engine/.env.example deploy/engine/.env
-cp deploy/engine/config.template.json deploy/engine/user_data/config.json
+cp deploy/engine/config.template.json deploy/engine/user_data/config.json   # 若切换 Binance 现货，改用 config.binance.template.json（并同步调高 strategy_params.json 的 MAX_STAKE_USDT>=6.0 与 MAX_RISK_USDT>=0.30 以适配 5U 最小下单额）
 cp deploy/engine/EmaBreakout*.py deploy/engine/strategy_mixins.py deploy/engine/risk_engine.py deploy/engine/strategy_params.json deploy/engine/user_data/strategies/
 chmod 600 deploy/engine/.env
 
@@ -191,8 +191,8 @@ uv run python deploy/tools/arch_audit.py --strict # 严格模式架构审计（0
 │   ├── SCHEDULING.md    # 唯一「时间轴—触发源—文件锁」调度清单
 │   ├── policy/          # 自主化与硬锁策略单一真源 autonomy.json
 │   ├── tools/           # 原子部署 apply_manifest.py、架构审计 arch_audit.py 等
-│   ├── market/          # OKX 公开 K 线增量采集器 collector.py
-│   ├── runtime/         # 本地备份、异地推送与数据审计脚本
+│   ├── market/          # 多交易所公开 K 线增量采集器 collector.py（OKX / Binance / Bybit）
+│   ├── runtime/         # 本地备份、异地推送与多交易所数据审计（data_audit.py）
 │   ├── hermes/          # 可选 AI Agent 接入参考实现（3.6 KB SOUL + 按需 references/）
 │   ├── backup/ & intel/ # 可选多机扩展：备机看门狗调度与本地 LLM 情报流水线
 │   ├── tests/           # 自动化单元与边界契约测试

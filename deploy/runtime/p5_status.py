@@ -24,7 +24,7 @@ LEDGER = "/srv/ft-dryrun/user_data/reports/decisions.jsonl"
 AUDIT = "/srv/ft-dryrun/reports/data_audit.json"
 TICKETS = "/srv/ft-dryrun/tickets"
 FTLOG = "/srv/ft-dryrun/user_data/logs/freqtrade.log"
-CSVDIR = "/srv/okx-market/data"
+CSVDIR = os.environ.get("MARKET_CSV_DIR") or os.environ.get("OKX_CSV_DIR") or "/srv/okx-market/data"
 
 PAIRS = ["BTC", "ETH", "SOL", "XRP", "DOGE", "LINK", "UNI", "NEAR", "ADA", "ARB", "BCH",
          "BNB", "ENA", "FIL", "GRAM", "HYPE", "OKB", "ONDO", "PEPE", "STX", "SUI", "TRUMP",

@@ -83,7 +83,26 @@ ALLOWED_KINDS = ("backtest", "compare", "expand", "lookahead", "recursive", "wfv
 ALLOWED_TIMEFRAMES = ("4h", "1h")
 ALLOWED_STRATEGY = "EmaBreakout.py"
 VARIANT_DIR = "/srv/ft-dryrun/farm/staging_strategies"
-DATA_DIR = "/srv/ft-dryrun/user_data/data/okx"
+CONFIG_PATH = os.path.join(ROOT, "user_data", "config.json")
+
+
+def resolve_data_dir(config_path=None, exchange=None):
+    """根据显式参数 / 环境变量 / config.json 解析交易所 feather 目录（默认 okx）。"""
+    ex = str(exchange or os.environ.get("ASTROLABE_EXCHANGE") or "").strip().lower()
+    if not ex:
+        cp = config_path or CONFIG_PATH
+        try:
+            with open(cp, "r", encoding="utf-8") as f:
+                cfg = json.load(f)
+            ex = str((cfg.get("exchange") or {}).get("name") or "").strip().lower()
+        except Exception:
+            ex = ""
+    ex = ex if re.match(r"^[a-z0-9]{2,16}$", ex) else "okx"
+    return os.path.join(ROOT, "user_data", "data", ex)
+
+
+_INITIAL_DATA_DIR = resolve_data_dir()
+DATA_DIR = _INITIAL_DATA_DIR
 FORBIDDEN_KEYS = (
     "config_override",
     "strategy_path",
@@ -104,16 +123,19 @@ DEFAULT_PAIRS = (
 )
 
 
-def load_whitelist(freeze_path=None):
-    fp = freeze_path or FREEZE_PATH
-    try:
-        with open(fp, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        pairs = data.get("pairs")
-        if isinstance(pairs, list) and pairs:
-            return set(str(p) for p in pairs)
-    except Exception:
-        pass
+def load_whitelist(freeze_path=None, config_path=None):
+    for fp, extractor in (
+        (freeze_path or FREEZE_PATH, lambda d: d.get("pairs")),
+        (config_path or CONFIG_PATH, lambda d: (d.get("exchange") or {}).get("pair_whitelist")),
+    ):
+        try:
+            with open(fp, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            pairs = extractor(data)
+            if isinstance(pairs, list) and pairs:
+                return set(str(p) for p in pairs)
+        except Exception:
+            pass
     return set(DEFAULT_PAIRS)
 
 
@@ -232,9 +254,18 @@ def validate_proposal(filename, raw_bytes, whitelist, queue_count, today_accepte
         if kind != "expand" and p not in wl:
             return False, "非扩面提案不允许白名单外交易对: %s（须设 kind=expand）" % p, None
 
+    ex_raw = task.get("exchange")
+    ex_norm = None
+    if ex_raw is not None:
+        ex_s = str(ex_raw).strip().lower()
+        if not re.match(r"^[a-z0-9]{2,16}$", ex_s):
+            return False, "非法 exchange 标识: %r" % (ex_raw,), None
+        ex_norm = ex_s
+
     # 数据可得性预检：缺任一 pair×timeframe 的 feather 就在准入层拒（别让 worker 白跑三轮）
+    data_dir = resolve_data_dir(exchange=ex_norm) if DATA_DIR == _INITIAL_DATA_DIR else DATA_DIR
     miss = [q for q in pairs
-            if not os.path.isfile(os.path.join(DATA_DIR, q.replace("/", "_") + "-" + tf + ".feather"))]
+            if not os.path.isfile(os.path.join(data_dir, q.replace("/", "_") + "-" + tf + ".feather"))]
     if miss:
         return (False, "缺 %s 周期行情：%s（共 %d 个，请先补采或换 timeframe）"
                 % (tf, ", ".join(miss[:6]), len(miss)), None)
@@ -248,6 +279,8 @@ def validate_proposal(filename, raw_bytes, whitelist, queue_count, today_accepte
         "note": str(task.get("note") or "")[:300],
         "proposer": str(task.get("proposer") or "hermes")[:64],
     }
+    if ex_norm is not None:
+        normalized["exchange"] = ex_norm
     if timerange is not None:
         normalized["timerange"] = str(timerange)
     if "variant" in task and isinstance(task["variant"], (str, dict)):
